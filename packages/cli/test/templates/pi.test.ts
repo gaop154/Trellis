@@ -10,6 +10,7 @@ import { collectPiTemplates } from "../../src/configurators/pi.js";
 import {
   getAllAgents,
   getExtensionTemplate,
+  getHerdrExtensionTemplate,
   getSettingsTemplate,
 } from "../../src/templates/pi/index.js";
 
@@ -112,7 +113,40 @@ function evaluateExtension<T>(
       target: ts.ScriptTarget.ES2022,
     },
   }).outputText;
-  const require = createRequire(import.meta.url);
+  const nodeRequire = createRequire(import.meta.url);
+  const herdrCache: { exports?: Record<string, unknown> } = {};
+  const require = (specifier: string): unknown => {
+    if (
+      specifier === "./herdr.ts" ||
+      specifier === "./herdr.js" ||
+      specifier === "./herdr"
+    ) {
+      if (!herdrCache.exports) {
+        const herdrCompiled = ts.transpileModule(getHerdrExtensionTemplate(), {
+          compilerOptions: {
+            esModuleInterop: true,
+            module: ts.ModuleKind.CommonJS,
+            target: ts.ScriptTarget.ES2022,
+          },
+        }).outputText;
+        const herdrMod: { exports: Record<string, unknown> } = { exports: {} };
+        const herdrSandbox = vm.createContext({
+          Buffer,
+          console,
+          exports: herdrMod.exports,
+          module: herdrMod,
+          process: sandboxProcess,
+          require: nodeRequire,
+          setInterval,
+          clearInterval,
+        });
+        vm.runInContext(herdrCompiled, herdrSandbox);
+        herdrCache.exports = herdrMod.exports;
+      }
+      return herdrCache.exports;
+    }
+    return nodeRequire(specifier);
+  };
   const moduleObject: { exports: Record<string, unknown> } = { exports: {} };
   const sandboxProcess = Object.create(process) as NodeJS.Process;
   const sandboxEnv = { ...process.env, ...env };
@@ -126,6 +160,8 @@ function evaluateExtension<T>(
     module: moduleObject,
     process: sandboxProcess,
     require,
+    setInterval,
+    clearInterval,
   });
   vm.runInContext(compiled, sandbox);
   return moduleObject.exports as T;
@@ -203,11 +239,13 @@ function createMinimalTrellisRoot(): string {
 }
 
 describe("pi templates", () => {
-  it("provides the three Trellis sub-agent definitions", () => {
+  it("provides the Trellis sub-agent and Herdr pane agent definitions", () => {
     const agents = getAllAgents();
     expect(agents.map((agent) => agent.name).sort()).toEqual([
+      "trellis-ask",
       "trellis-check",
       "trellis-implement",
+      "trellis-plan-review",
       "trellis-research",
     ]);
 

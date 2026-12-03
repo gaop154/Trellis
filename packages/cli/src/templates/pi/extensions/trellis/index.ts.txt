@@ -17,6 +17,11 @@ import {
 import { homedir } from "node:os";
 import { spawn, spawnSync } from "node:child_process";
 import { isUtf8 } from "node:buffer";
+import {
+  registerHerdrPane,
+  type HerdrPiApi,
+  type HerdrPiContext,
+} from "./herdr.ts";
 
 // ── Types ──────────────────────────────────────────────────────────────
 type JsonObject = Record<string, unknown>;
@@ -1828,6 +1833,23 @@ export default function trellisExtension(pi: {
       handler: (ctx: PiExtensionContext) => unknown;
     },
   ) => void;
+  registerCommand?: (
+    name: string,
+    opts: {
+      description?: string;
+      handler: (args: string, ctx: HerdrPiContext) => unknown;
+    },
+  ) => void;
+  appendEntry?: (customType: string, data?: unknown) => void;
+  sendMessage?: (
+    message: {
+      customType: string;
+      content: string;
+      display?: boolean;
+      details?: unknown;
+    },
+    options?: { triggerTurn?: boolean; deliverAs?: "steer" | "followUp" },
+  ) => void;
   on?: (
     event: string,
     handler: (event: unknown, ctx?: PiExtensionContext) => unknown,
@@ -1846,6 +1868,17 @@ export default function trellisExtension(pi: {
     curKey = k;
     return k;
   };
+
+  const herdr = registerHerdrPane(pi as HerdrPiApi, {
+    resolveRoot,
+    getKey,
+    currentSessionId,
+    parseAgentFM,
+    readActiveTaskRel: (r, k) => {
+      const dir = readTaskDir(r, k);
+      return dir ? relative(r, dir).replace(/\\/g, "/") : null;
+    },
+  });
 
   // Per-turn cache to avoid double-spawning python
   let turnCache: {
@@ -2088,6 +2121,7 @@ export default function trellisExtension(pi: {
   // Events
   pi.on?.("session_start", (event, ctx) => {
     getKey(event, ctx);
+    if (herdr.getManagedRole(resolveRoot(ctx), currentSessionId(ctx))) return;
     ctx?.ui?.notify?.(
       "Trellis project context is available. Use /trellis-start to bootstrap or /trellis-continue to resume.",
       "info",
@@ -2098,6 +2132,7 @@ export default function trellisExtension(pi: {
     activeSubagentToolCallId = null;
   });
   pi.on?.("tool_call", (event, ctx) => {
+    if (herdr.getManagedRole(resolveRoot(ctx), currentSessionId(ctx))) return;
     const k = getKey(event, ctx);
     const ev = event as { toolName?: string; input?: JsonObject };
     if (
@@ -2125,6 +2160,8 @@ export default function trellisExtension(pi: {
     return undefined;
   });
   pi.on?.("before_agent_start", (event, ctx) => {
+    if (herdr.getManagedRole(resolveRoot(ctx), currentSessionId(ctx)))
+      return undefined;
     const k = getKey(event, ctx);
     const key = cacheKey(k, ctx);
     const cur = (event as { systemPrompt?: string }).systemPrompt ?? "";
