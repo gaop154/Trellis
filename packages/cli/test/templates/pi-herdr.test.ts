@@ -210,6 +210,9 @@ function createFakeHerdrEnv(opts?: {
   parentState?: string;
   parentArgv?: string[];
   openError?: string;
+  focusedPaneId?: string;
+  focusAfterWait?: string;
+  parentMissing?: boolean;
 }): {
   deps: HerdrDeps;
   calls: ExecCall[];
@@ -228,6 +231,7 @@ function createFakeHerdrEnv(opts?: {
   const parentTerminalId = opts?.parentTerminalId ?? "t1v";
   const parentPaneId = opts?.parentPaneId ?? "pane-parent-a";
   let parentStatus = opts?.parentState ?? "idle";
+  let focusedPaneId = opts?.focusedPaneId ?? parentPaneId;
   let seq = 1;
   const calls: ExecCall[] = [];
   const panes = new Map<
@@ -255,22 +259,43 @@ function createFakeHerdrEnv(opts?: {
         return JSON.stringify({
           space: "sp1",
           tab: "tb1",
-          focused_pane: parentPaneId,
+          focused_pane: focusedPaneId,
           agent: parentTerminalId,
+        });
+      }
+      if (file === "herdr-app" && args[0] === "ls") {
+        return JSON.stringify({
+          spaces: [
+            {
+              tabs: [
+                {
+                  terminals: opts?.parentMissing
+                    ? []
+                    : [{ terminal: parentTerminalId, pane: parentPaneId }],
+                },
+              ],
+            },
+          ],
         });
       }
       if (
         file === "herdr-app" &&
         args[0] === "do" &&
-        args[1] === "terminal.open"
+        args[1] === "pane.split"
       ) {
         if (opts?.openError) {
           return JSON.stringify({ error: opts.openError });
         }
-        const payload = JSON.parse(args[2] ?? "{}") as { argv?: string[] };
+        const payload = JSON.parse(args[2] ?? "{}") as {
+          argv?: string[];
+          pane?: string;
+        };
         const id = seq++;
         const paneId = `pane-child-${id}`;
         const terminalId = `tchild${id}`;
+        if (focusedPaneId === payload.pane) {
+          focusedPaneId = paneId;
+        }
         panes.set(terminalId, {
           paneId,
           terminalId,
@@ -285,6 +310,7 @@ function createFakeHerdrEnv(opts?: {
         args[0] === "do" &&
         args[1] === "pane.focus"
       ) {
+        focusedPaneId = (JSON.parse(args[2] ?? "{}") as { pane: string }).pane;
         return JSON.stringify({ ok: true });
       }
       if (
@@ -323,6 +349,7 @@ function createFakeHerdrEnv(opts?: {
         });
       }
       if (file === "hc" && args[0] === "wait") {
+        if (opts?.focusAfterWait) focusedPaneId = opts.focusAfterWait;
         return JSON.stringify({ ended: true, status: "idle" });
       }
       if (file === "hc" && args[0] === "send") {
@@ -477,14 +504,14 @@ describe("pi herdr extension module", () => {
 
     // Opened new pane with piagy, --fork <sessionFile>, fresh --session-id, read-only tools, no-mcp
     const openCall = fake.calls.find(
-      (c) => c.file === "herdr-app" && c.args[1] === "terminal.open",
+      (c) => c.file === "herdr-app" && c.args[1] === "pane.split",
     );
     expect(openCall).toBeDefined();
     const openPayload = JSON.parse(openCall?.args[2] ?? "{}") as {
       argv: string[];
-      place: string;
+      direction: string;
     };
-    expect(openPayload.place).toBe("right");
+    expect(openPayload.direction).toBe("right");
     expect(openPayload.argv[0]).toBe("piagy");
     expect(openPayload.argv).toContain("--fork");
     expect(openPayload.argv[openPayload.argv.indexOf("--fork") + 1]).toBe(
@@ -577,7 +604,7 @@ describe("pi herdr extension module", () => {
 
     expect(
       fake.calls.some(
-        (c) => c.file === "herdr-app" && c.args[1] === "terminal.open",
+        (c) => c.file === "herdr-app" && c.args[1] === "pane.split",
       ),
     ).toBe(true);
     expect(
@@ -633,6 +660,78 @@ describe("pi herdr extension module", () => {
     expect(fake.calls).toHaveLength(0);
     expect(sentMessages).toHaveLength(0);
     expect(notices[0]?.type).toBe("error");
+  });
+
+  it.each(
+    ["review", "ask"].flatMap((role) => [
+      { role, focusedPaneId: "pane-c", focusAfterWait: undefined, parentMissing: false },
+      { role, focusedPaneId: undefined, focusAfterWait: "pane-c", parentMissing: false },
+      { role, focusedPaneId: "pane-c", focusAfterWait: undefined, parentMissing: true },
+    ]),
+  )("$role binds to A and preserves C (during startup: $focusAfterWait, parent missing: $parentMissing)", async ({ role, ...options }) => {
+    const mod = loadHerdrModule(getHerdrExtensionTemplate());
+    const root = createTestRepo();
+    const fake = createFakeHerdrEnv(options);
+    const notices: string[] = [];
+    const sessionFile = join(root, "parent-session.jsonl");
+    writeFileSync(sessionFile, "{}\n");
+    let tool: RegisteredTool | undefined;
+    const commands = new Map<string, RegisteredCommand>();
+    const handle = mod.registerHerdrPane(
+      {
+        registerTool: (value) => {
+          tool = value as RegisteredTool;
+        },
+        registerCommand: (name, command) => {
+          commands.set(name, command);
+        },
+      },
+      {
+        resolveRoot: () => root,
+        getKey: () => "pi_sess-a",
+        currentSessionId: () => "sess-a",
+        parseAgentFM: simpleParseAgentFM,
+        readActiveTaskRel: () => ".trellis/tasks/12-03-demo",
+      },
+      fake.deps,
+    );
+    const ctx: PiContextMock = {
+      cwd: root,
+      model: { provider: "magpie", id: "zhipu/glm-5.4" },
+      sessionManager: { getSessionFile: () => sessionFile },
+      ui: {
+        notify: (message) => {
+          notices.push(message);
+        },
+      },
+    };
+    try {
+      if (role === "review") {
+        const result = await tool?.execute(
+          "review", { action: "review" }, undefined, undefined, ctx,
+        );
+        expect(result?.isError).toBe(options.parentMissing ? true : undefined);
+      } else {
+        await commands.get("trellis-ask")?.handler("", ctx);
+        if (options.parentMissing) {
+          expect(notices.join("\n")).toContain("无法唯一定位");
+        }
+      }
+      const split = fake.calls.find((call) => call.args[1] === "pane.split");
+      if (options.parentMissing) {
+        expect(split).toBeUndefined();
+        expect(mod.loadTaskState(root, "12-03-demo")).toBeNull();
+        return;
+      }
+      expect(split).toBeDefined();
+      expect(JSON.parse(split?.args[2] ?? "{}")).toMatchObject({
+        pane: "pane-parent-a", direction: "right",
+      });
+      expect(mod.loadTaskState(root, "12-03-demo")?.parentPaneId).toBe("pane-parent-a");
+      expect(fake.calls.filter((call) => call.args[1] === "pane.focus")).toHaveLength(0);
+    } finally {
+      handle.stopWatcher();
+    }
   });
 
   it("dispatches review B, blocks write tools in B, submits atomic round-1.md, keeps B open, respects idle/draft gates, and deduplicates wakeup", async () => {
@@ -699,7 +798,7 @@ describe("pi herdr extension module", () => {
     expect(reviewRes?.isError).toBeUndefined();
     expect(reviewRes?.content[0]?.text).toContain("第 1 轮方案评审");
     const reviewOpenCall = fake.calls.find(
-      (c) => c.file === "herdr-app" && c.args[1] === "terminal.open",
+      (c) => c.file === "herdr-app" && c.args[1] === "pane.split",
     );
     const reviewOpenPayload = JSON.parse(reviewOpenCall?.args[2] ?? "{}") as {
       argv: string[];
@@ -725,12 +824,12 @@ describe("pi herdr extension module", () => {
 
     // 2. Duplicate dispatch while pending returns existing run without opening another pane
     const openCountBefore = fake.calls.filter(
-      (c) => c.file === "herdr-app" && c.args[1] === "terminal.open",
+      (c) => c.file === "herdr-app" && c.args[1] === "pane.split",
     ).length;
     const dupRes = await tool?.execute("c2", { action: "review" }, undefined, undefined, ctxA);
     expect(dupRes?.content[0]?.text).toContain("仍在进行中");
     const openCountAfter = fake.calls.filter(
-      (c) => c.file === "herdr-app" && c.args[1] === "terminal.open",
+      (c) => c.file === "herdr-app" && c.args[1] === "pane.split",
     ).length;
     expect(openCountAfter).toBe(openCountBefore);
 
@@ -872,7 +971,7 @@ describe("pi herdr extension module", () => {
     expect(round2Res?.content[0]?.text).toContain("第 2 轮方案评审（复用 pane）");
     expect(
       fake.calls.filter(
-        (c) => c.file === "herdr-app" && c.args[1] === "terminal.open",
+        (c) => c.file === "herdr-app" && c.args[1] === "pane.split",
       ),
     ).toHaveLength(1);
 

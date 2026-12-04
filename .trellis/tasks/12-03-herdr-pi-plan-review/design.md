@@ -56,10 +56,10 @@ flowchart LR
 
 启动顺序如下（适配实测的 Herdr Desktop：`herdr-app` + `hc`）：
 
-1. 检查 `HC_TERMINAL_ID` 与 `HC_TERMINAL_SOCKET`（确认处于 Herdr Desktop 托管终端），通过 `herdr-app status` 获取当前 `pane` / `space` / `tab`，非 Herdr 环境直接说明原因，不接管外部会话。
+1. 检查 `HC_TERMINAL_ID` 与 `HC_TERMINAL_SOCKET`（确认处于 Herdr Desktop 托管终端），用 `herdr-app ls` 按来源终端 ID 查找其真实 pane，不能把 `herdr-app status.focused_pane` 当作来源身份；未找到唯一来源时停止创建。
 2. 收集目标任务、模型、问题及必要文件引用；解析 Pi 启动命令（优先 `TRELLIS_PI_BIN`，其次自动检测当前父进程使用的命令如 `piagy`，兜底 `pi`）；任务和路径先校验，取消选择时不创建 pane。
-3. 建立或更新 `.trellis/.runtime/herdr/<taskId>.json` 运行记录及新的子会话 ID（独立 `TRELLIS_CONTEXT_ID`，不传 `--continue/--resume/--fork`），调用 `herdr-app do terminal.open`（`place: "right"`、`folder: <项目根>`、`argv: [<piBin>, "--provider", ..., "--model", ..., "--session-id", ..., "--no-mcp", "--tools", ...]`），解析响应中的真实 `pane` 与 `terminal` ID；不预测 ID。
-4. 调用 `hc wait <terminal>` 等待子 Pi 经 OSC 7501 上报 `idle`；若为自动评审模式，用 `herdr-app do pane.focus` 将焦点切回原 A pane（人工问答保留焦点在新 pane）。
+3. 建立或更新 `.trellis/.runtime/herdr/<taskId>.json` 运行记录及新的子会话 ID，调用原生 `herdr-app do pane.split`（`pane: <A的真实pane ID>`、`direction: "right"`、`argv: [<piBin>, "--provider", ..., "--model", ..., "--session-id", ..., "--no-mcp", "--tools", ...]`），明确在 A 所在标签页分屏并继承 A 的工作目录，解析真实返回 ID。自动评审不 fork，问答另加 `--fork <A会话文件>`。
+4. 调用 `hc wait <terminal>` 等待子 Pi 就绪。仅当当前焦点仍为刚创建的 B 时，自动评审才恢复 A 的焦点；问答仅在焦点仍为 A/B 时切入 B。用户已切到 C 时保持 C 的页面和焦点，不在启动结束后强行切回。
 5. 通过 `hc send <terminal> <启动提示>` 投递包含运行角色、任务路径、轮次与问题/引用的首条指令（不把用户原文拼进 shell 命令）。
 6. 子会话扩展根据 `.trellis/.runtime/herdr/` 的运行记录与自身 session ID 识别为受管理 `plan-review` 或 `ask` 角色：强制工具白名单与只读隔离、核对实际 `ctx.model`、隔离 `TRELLIS_CONTEXT_ID` 不改写主会话任务指针。
 
@@ -138,6 +138,20 @@ A 才能发起评审、查看/关闭/清理 pane；B 无任何 `trellis_pane` �
 | 绑定 `archive` / finish-work 收尾清理 | 严格对齐 `workflow-state-contract.md`（`finish` 仅清指针不关 pane，`archive` 才代表任务结束） |
 
 历史迁移为 N/A：功能尚未实施，没有既有运行记录要迁移；保留现有任务和 Pi 会话格式。旧版本或协议不支持时显示不兼容，不猜测字段含义。回退时停止本模块轮询和新派发，保留已提交报告、处理记录及 Pi 会话，再按归属核对清理 pane；单独回退模板不会撤销已有 pane 或报告。
+
+## Antigravity CLI 无参问答入口
+
+用户已确认允许 A 保留一条无问题内容的 `/trellis-ask` 命令记录。原生 `PreInvocation` 在输入落入历史后运行，因此只接无参入口；问题在 B 中输入。停止使用官方的 `terminationBehavior: "terminate"`，配合仅显示给用户的 `errorMessage` 提示，不把 hook 状态交给 A 的模型处理。依据见 `research/antigravity-native-migration.md`。
+
+正式脚本放在 CLI Antigravity 模板中，由配置器统一分发 `.agent/hooks/trellis-herdr.cjs`、`.agent/hooks.json` 和 `.agent/skills/trellis-ask/SKILL.md`。仓库同步自用副本；原有 IDE 工作流分发不变，`hasHooks` 不因一个问答专用 hook 改成完整 Trellis 上下文注入能力。
+
+主链路：检查无参原始输入及 Herdr 来源 → 从 `herdr-app ls` 唯一定位 A → 原生 ACP `initialize`、`session/load`、`session/fork` → 仅对 B 设置／核对当前 A 的原生模型 → 原子保存受管理 B 的身份记录 → `pane.split` 明确指定 A → `hc wait/get` 核对 B 就绪 → 焦点仍为 A/B 时进入 B，已在 C 则保持 C。ACP 连接关闭只释放本连接的会话句柄；不调用 `session/prompt`，不让协调过程调用模型。
+
+运行记录仅保留在 `.trellis/.runtime/herdr/antigravity/<B会话ID>.json`，供 B 的 hook 以原生 `conversationId` 识别自己的只读角色及预期模型，包含项目根、A/B 身份、模型和已创建 pane 信息。它不是主任务指针或对话存储，不能通过模型参数自报角色。创建失败保留已成功创建的 pane 和诊断，不自动关闭用户已有资源。
+
+B 在 `SessionStart`／`PreInvocation` 获得独立只读问答角色；`PreToolUse` 仅放行原生文件读取／搜索工具，并继续委托宿主权限策略，其他工具返回 `deny`。B 不能再次派发问答或使用 shell。记录缺损或模型不符时停止，不以 plan 模式代替执行边界。
+
+验证依次覆盖真实 hook 输入和停止、处理器行为及 init/update 分发、类型/lint/构建，最后通过 Herdr 临时 A/B/C pane 验证继承上下文、模型、只读写入拦截及分屏归属。关闭实验资源只使用原生客户端、只针对实验新建的资源。
 
 ## 验证合同与实施门槛
 

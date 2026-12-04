@@ -435,30 +435,43 @@ export function resolvePiLauncher(
   return "pi";
 }
 
+function getHerdrParentPaneId(terminalId: string, deps: HerdrDeps): string {
+  const layout = parseJsonOutput<{
+    spaces?: { tabs?: { terminals?: { terminal?: string; pane?: string }[] }[] }[];
+  }>(deps.execFileSync("herdr-app", ["ls"]), "herdr-app ls");
+  const matches = (layout.spaces ?? [])
+    .flatMap((space) => space.tabs ?? [])
+    .flatMap((tab) => tab.terminals ?? [])
+    .filter((terminal) => terminal.terminal === terminalId && terminal.pane);
+  const paneId = matches[0]?.pane;
+  if (matches.length !== 1 || typeof paneId !== "string") {
+    throw new Error(`无法唯一定位发起终端 ${terminalId} 所属的 pane，已取消创建，避免开到其他会话。`);
+  }
+  return paneId;
+}
+
 export function openHerdrPane(
   opts: {
-    folder: string;
-    name: string;
+    parentPaneId: string;
     argv: string[];
-    place?: "right" | "down" | "tab";
+    place?: "right" | "down";
   },
   deps: HerdrDeps,
 ): HerdrOpenResult {
   const payload = JSON.stringify({
-    place: opts.place ?? "right",
-    folder: opts.folder,
-    name: opts.name,
+    pane: opts.parentPaneId,
+    direction: opts.place ?? "right",
     argv: opts.argv,
   });
-  const raw = deps.execFileSync("herdr-app", ["do", "terminal.open", payload]);
+  const raw = deps.execFileSync("herdr-app", ["do", "pane.split", payload]);
   const res = parseJsonOutput<Partial<HerdrOpenResult> & { error?: string }>(
     raw,
-    "herdr-app do terminal.open",
+    "herdr-app do pane.split",
   );
   if (res.error || !res.pane || !res.terminal) {
     throw new Error(
       res.error ??
-        `herdr-app do terminal.open did not return pane/terminal IDs: ${raw.trim()}`,
+        `herdr-app do pane.split did not return pane/terminal IDs: ${raw.trim()}`,
     );
   }
   return { pane: res.pane, terminal: res.terminal };
@@ -1012,8 +1025,7 @@ export function registerHerdrPane(
     const canonicalModel = `${parsedModel.provider}/${parsedModel.model}`;
 
     const parentTerminalId = deps.env.HC_TERMINAL_ID!.trim();
-    const appStatus = getHerdrAppStatus(deps);
-    const parentPaneId = appStatus.focused_pane ?? "";
+    const parentPaneId = getHerdrParentPaneId(parentTerminalId, deps);
 
     const existing = loadTaskState(root, taskRef.taskId);
     if (
@@ -1082,8 +1094,7 @@ export function registerHerdrPane(
 
       const opened = openHerdrPane(
         {
-          folder: canonicalExisting(root),
-          name: `review-${sanitizeTaskId(taskRef.taskId).slice(0, 20)}`,
+          parentPaneId,
           argv,
           place: "right",
         },
@@ -1104,12 +1115,12 @@ export function registerHerdrPane(
       saveTaskState(root, state);
 
       waitHcTerminalReady(opened.terminal, deps);
-      if (parentPaneId) {
-        try {
+      try {
+        if (getHerdrAppStatus(deps).focused_pane === opened.pane) {
           focusHerdrPane(parentPaneId, deps);
-        } catch {
-          // best-effort focus restore
         }
+      } catch {
+        // 焦点恢复失败不影响评审派发，也不主动切换用户当前页面。
       }
     }
 
@@ -1185,8 +1196,7 @@ export function registerHerdrPane(
     const stateTaskRel = taskRef?.taskRelPath ?? ".trellis/tasks/_standalone_ask";
 
     const parentTerminalId = deps.env.HC_TERMINAL_ID!.trim();
-    const appStatus = getHerdrAppStatus(deps);
-    const parentPaneId = appStatus.focused_pane ?? "";
+    const parentPaneId = getHerdrParentPaneId(parentTerminalId, deps);
     const piBin = resolvePiLauncher(parentTerminalId, deps);
     const childSessionId = deps.randomId("trellis-ask");
 
@@ -1204,8 +1214,7 @@ export function registerHerdrPane(
     try {
       opened = openHerdrPane(
         {
-          folder: canonicalExisting(root),
-          name: `ask-${childSessionId.slice(-6)}`,
+          parentPaneId,
           argv,
           place: "right",
         },
@@ -1251,7 +1260,10 @@ export function registerHerdrPane(
       if (question) {
         sendHcTerminal(opened.terminal, question, deps);
       }
-      focusHerdrPane(opened.pane, deps);
+      const focusedPaneId = getHerdrAppStatus(deps).focused_pane;
+      if (focusedPaneId === parentPaneId || focusedPaneId === opened.pane) {
+        focusHerdrPane(opened.pane, deps);
+      }
     } catch (err) {
       ctx.ui?.notify?.(
         `问答 pane (${opened.terminal}) 已创建，但投递首问失败：${err instanceof Error ? err.message : String(err)}。请直接切到该 pane 查看。`,
@@ -1595,7 +1607,11 @@ export function registerHerdrPane(
       "在右侧新开 fork 只读问答 pane（继承当前会话上下文，不污染主会话）：/trellis-ask [问题]",
     async handler(args, ctx) {
       latestCtx = ctx;
-      await launchIsolatedAsk(args, ctx);
+      try {
+        await launchIsolatedAsk(args, ctx);
+      } catch (err) {
+        ctx.ui?.notify?.(err instanceof Error ? err.message : String(err), "error");
+      }
     },
   });
 

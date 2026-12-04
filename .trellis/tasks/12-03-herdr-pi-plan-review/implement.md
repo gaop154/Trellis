@@ -61,6 +61,16 @@
 - [ ] 在 `collectPiTemplates` 的统一 Map 中登记新增模块，覆盖 init/update 对称性；同步仓库 `.pi/` 副本，不改 dist 或用户全局目录。
 - [ ] 增补 Pi 模板、扩展行为、配置器的定向测试，并完成全部验收场景。
 
+## Antigravity CLI 接入批次（用户已授权）
+
+- [x] 原生探针确认 `.agent/hooks.json`、会话／模型字段及 `terminationBehavior: terminate`；用户确认 A 可保留无参命令记录。
+- [x] 实现单文件 Node hook：准确身份、无参校验、原生 ACP fork、来源 pane 定向分屏、模型继承、只读工具拦截和失败诊断。
+- [x] 在 `collectAntigravityTemplates` 同一文件集分发 hook、配置和入口技能，登记新增管理路径，并同步仓库自用副本。
+- [x] 定向验证普通问题不被拦截、带参／非 Herdr／来源缺失会停止、ACP 不提交 prompt、B 模型及只读权限、C 焦点避让和模板分发一致性。
+- [x] 运行关联测试、lint、类型检查和构建：5 个关联测试文件共 129 项通过；三项检查均通过。Pi 模板测试清空宿主 `PI_SESSION_ID` 后执行。
+- [x] 原生 Herdr A/B 实测：原生 ACP 输入命令后 A 无模型 usage；B 继承父会话口令并完成一次追问；真实 `read_file` 允许、`write_file` 被拒绝；B 完成问答保持打开。仅清理本轮临时实验资源。
+- [x] 复核 diff，补充实际验证合同与未验证项，不把 Pi 已验收项直接当作 Antigravity 验收。人工直接键入命令、其他模型及图片／compact 历史未单独实测；详见 `research/antigravity-native-migration.md`。
+
 ## 预计触及文件
 
 | 文件 | 预计改动 |

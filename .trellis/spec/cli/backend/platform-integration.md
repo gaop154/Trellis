@@ -21,6 +21,53 @@ All lists (backup dirs, template dirs, platform detection, cleanup whitelist) ar
 
 ---
 
+## Scenario: Herdr Panes Belong to the Invoking Terminal
+
+### Scope / Trigger
+
+Applies to Pi plan-review and forked Q&A pane creation, and future Antigravity pane integrations. Switching the visible tab or space must not change a background request's destination.
+
+### Signatures
+
+```text
+herdr-app ls
+herdr-app do pane.split {"pane":"<A-pane>","direction":"right","argv":["<launcher>","..."]}
+```
+
+### Contracts
+
+Resolve the invoking `HC_TERMINAL_ID` through `ls.spaces[].tabs[].terminals[]`, matching `terminal` exactly and reading its `pane`. Pass that explicit pane to `pane.split`; the child inherits A's working directory. `status.focused_pane` is only for focus decisions. It cannot establish the parent identity. `terminal.open(place="right")` splits the currently focused pane and must not be used for background creation.
+
+### Validation & Error Matrix
+
+| Condition | Behavior |
+| --- | --- |
+| A has one matching pane | Split that pane, including in an inactive tab/space |
+| A is missing or ambiguous | Report failure and create nothing; do not fall back to current focus |
+| User is in C before creation or switches there during startup | Preserve C's focus |
+| Newly opened review B still has focus | Restore A; do not restore A if the user has moved elsewhere |
+| Ask completes while focus remains on A or its new B | Focus B for follow-up questions |
+
+### Good / Base / Bad Cases
+
+- Base: A is visible; B opens to its right.
+- Good: C is visible in another project; B opens in A's tab and C remains visible.
+- Bad: read `focused_pane` as A's identity, or focus A before issuing an implicit split; both depend on mutable UI state.
+
+### Tests Required
+
+For both review and ask, cover C focused initially, switching to C during readiness wait, and missing A. Assert the explicit split target, stored parent identity and absence of unsolicited focus calls. Native smoke must verify A/B share a tab, C has another tab, C retains focus, and a directory with spaces/Unicode is inherited correctly.
+
+### Wrong vs Correct
+
+```typescript
+// 错误：用户可能已经切到另一个会话。
+const parentPaneId = getHerdrAppStatus(deps).focused_pane;
+// 正确：查找发起终端所属的 pane，再明确指定分屏目标。
+const parentPaneId = getHerdrParentPaneId(parentTerminalId, deps);
+openHerdrPane({ parentPaneId, argv }, deps);
+```
+
 ## Checklist: Adding a New Platform
 
 When adding a new platform `{platform}`, update the following:
@@ -210,7 +257,19 @@ files.set(
 | ----------------------- | ------------------------------------------------ |
 | (no template directory) | Antigravity derives from Codex skills at runtime |
 
-> Note: Antigravity has no physical template files. `collectAntigravityTemplates()` (`antigravity.ts:9-15`) is a single `collectBothTemplates()` call against `src/templates/common/` — commands become `.agent/workflows/{name}.md`, skills become `.agent/skills/trellis-{name}/SKILL.md`. **There is no coupling to Codex**; `.codex/skills/` holds only user content and deleting Trellis's Codex skill templates (2026-08-05) changed nothing here. The config dir is `.agent/workflows` with `.agent/skills` as an extra managed path. Workflows are triggered with `/workflow-name` slash commands.
+> Note: Antigravity keeps workflows and common skills under `.agent/`. `collectAntigravityTemplates()` additionally ships a native CLI-only Herdr Q&A hook and its `trellis-ask` skill. The runtime template is `templates/antigravity/trellis-herdr.cjs.txt`; `hasHooks` remains false because this targeted hook does not provide Trellis's main-session workflow injection or sub-agent dispatch.
+
+### Native CLI Fork Q&A Contract
+
+1. **Scope / trigger**: in agy 1.5.23 inside Herdr Desktop, invoke `/trellis-ask` without arguments. The user accepted that A retains the command entry; type all questions and follow-ups in B.
+2. **Signatures**: `.agent/hooks.json` uses a named `trellis-herdr` entry. `SessionStart` and `PreInvocation` take flat command handlers; `PreToolUse` takes a matcher with a nested `hooks` list. Commands are `node hooks/trellis-herdr.cjs`, relative to the config directory, not `node .agent/hooks/...`.
+3. **Contracts**: read native `conversationId`, `rootConversationId`, `modelName`, `lastUserInput` and `hookEventName`. ACP uses `initialize`, `session/load`, `session/fork`, `session/set_model` on B and `session/close`; coordination never calls `session/prompt`. Return `terminationBehavior: "terminate"` with `injectSteps[].errorMessage.userMessage` to stop A before a model call. Do not use exit 2 or `decision: block` as a substitute. Only native APIs and public Herdr commands may manage conversations; never read or rewrite `transcriptPath` or internal conversation files.
+4. **Validation / errors**: reject arguments, missing Herdr context, missing/ambiguous A, unavailable native fork or missing model. Preserve a successfully created B and its runtime diagnostic on later failure. The role record is `.trellis/.runtime/herdr/antigravity/<B-session>.json`. B's native `read_file` is allowed; `write_file`, commands, sub-agent dispatch and unknown tools are denied. An allow decision delegates to the host policy and never auto-approves. Missing local-search tools do not justify opening shell or sub-agents. Ordinary A tools retain their host policy.
+5. **Good / base / bad**: base opens B beside A and inherits A's native model ID. Good preserves C's focus while B opens in inactive A's tab. Bad passes a question with the command, guesses the latest conversation, maps a Pi provider/model string, or uses plan mode as the read-only boundary. Inputs already submitted with arguments remain in native A history even though the hook stops the turn.
+6. **Required tests**: exact source and model, no ACP prompt during opening, A/C focus gates, startup errors, B model/role/recursion checks, native tool denial and init/update parity. Native smoke must verify the branch answers a parent-only marker and a follow-up, A has no model usage for opening, and B questions are absent from a native reload of A. Test `read_file` succeeds and `write_file` is denied without creating a file.
+7. **Wrong vs correct**: `node .agent/hooks/trellis-herdr.cjs` resolves to `.agent/.agent/...` in this host; use `node hooks/trellis-herdr.cjs`. Tool events require `{matcher: ".*", hooks: [{type: "command", command: "..."}]}`; non-tool events require `{type: "command", command: "..."}` directly.
+
+The slash entry was validated through raw native ACP input plus a real Herdr client, not simulated keys. `hc send` is suitable for ordinary Q&A, but wraps agent-originated text with source tags and is not an equivalent raw slash-command input. Runtime smoke covered native mode `plan`, `gemini-4-carbon-low`, cross-space routing and read/write enforcement; other models and image/compacted histories need separate validation.
 
 **Copilot pattern** (prompts + hooks):
 
