@@ -1,0 +1,2 @@
+{"file": ".trellis/spec/cli/backend/platform-integration.md", "reason": "Verify Antigravity hook and Herdr contracts"}
+{"file": ".trellis/spec/cli/backend/filesystem-safety.md", "reason": "Verify atomic write and path safety"}
