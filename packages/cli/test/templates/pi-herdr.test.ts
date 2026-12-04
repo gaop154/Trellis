@@ -694,7 +694,7 @@ describe("pi herdr extension module", () => {
       },
     };
 
-    // 1. A dispatches review round 1 (must NOT pass --fork: independent reviewer)
+    // 1. A dispatches review round 1 (must NOT pass --fork; B gets restricted write, no trellis_pane)
     const reviewRes = await tool?.execute("c1", { action: "review" }, undefined, undefined, ctxA);
     expect(reviewRes?.isError).toBeUndefined();
     expect(reviewRes?.content[0]?.text).toContain("第 1 轮方案评审");
@@ -705,6 +705,9 @@ describe("pi herdr extension module", () => {
       argv: string[];
     };
     expect(reviewOpenPayload.argv).not.toContain("--fork");
+    expect(reviewOpenPayload.argv[reviewOpenPayload.argv.indexOf("--tools") + 1]).toBe(
+      "read,find,grep,ls,write",
+    );
 
     // Focus was restored to A after opening B
     const focusCall = fake.calls.find(
@@ -718,6 +721,7 @@ describe("pi herdr extension module", () => {
     expect(state?.reviewPane?.model).toBe("magpie/zhipu/glm-5.4");
     expect(state?.pendingRound).toBe(1);
     const childSessionId = state?.reviewPane?.sessionId ?? "";
+    const childTerminalId = state?.reviewPane?.terminalId ?? "";
 
     // 2. Duplicate dispatch while pending returns existing run without opening another pane
     const openCountBefore = fake.calls.filter(
@@ -730,7 +734,7 @@ describe("pi herdr extension module", () => {
     ).length;
     expect(openCountAfter).toBe(openCountBefore);
 
-    // 3. Child B tool_call guard blocks write/bash/close, allows read + complete_review
+    // 3. Child B tool_call guard blocks bash/edit/trellis_pane and writes outside round-1.md
     const ctxB: PiContextMock = {
       cwd: root,
       model: { provider: "magpie", id: "zhipu/glm-5.4" },
@@ -750,48 +754,32 @@ describe("pi herdr extension module", () => {
       ),
     ).toMatchObject({ block: true });
     expect(
+      toolCallHook?.(
+        { toolName: "write", input: { path: ".trellis/tasks/12-03-demo/prd.md", content: "hack" } },
+        ctxB,
+      ),
+    ).toMatchObject({ block: true });
+    const wrongReportBlock = toolCallHook?.(
+      {
+        toolName: "write",
+        input: { path: ".trellis/tasks/12-03-demo/plan-review/wrong.md", content: "x" },
+      },
+      ctxB,
+    ) as { block?: boolean; reason?: string } | undefined;
+    expect(wrongReportBlock?.block).toBe(true);
+    expect(wrongReportBlock?.reason).toContain(".trellis/tasks/12-03-demo/plan-review/round-1.md");
+    expect(
       toolCallHook?.({ toolName: "read", input: { path: "prd.md" } }, ctxB),
     ).toBeUndefined();
     expect(
       toolCallHook?.(
-        { toolName: "trellis_pane", input: { action: "complete_review" } },
+        {
+          toolName: "write",
+          input: { path: ".trellis/tasks/12-03-demo/plan-review/round-1.md", content: "# Review" },
+        },
         ctxB,
       ),
     ).toBeUndefined();
-
-    // Main session A cannot spoof complete_review
-    const badComplete = await tool?.execute(
-      "c3",
-      { action: "complete_review", summary: "spoof" },
-      undefined,
-      undefined,
-      ctxA,
-    );
-    expect(badComplete?.isError).toBe(true);
-
-    // 4. B submits complete_review -> atomically writes round-1.md and NEVER closes B pane
-    const completeRes = await tool?.execute(
-      "c4",
-      {
-        action: "complete_review",
-        summary: "发现 1 个阻断问题",
-        hasBlocking: true,
-        issues: [
-          {
-            id: "R1-1",
-            blocking: true,
-            summary: "缺少回退步骤",
-            evidence: "design.md#L10",
-            recommendation: "补充回退说明",
-          },
-        ],
-      },
-      undefined,
-      undefined,
-      ctxB,
-    );
-    expect(completeRes?.isError).toBeUndefined();
-    expect(completeRes?.content[0]?.text).toContain("保持打开");
     const reportPath = join(
       root,
       ".trellis",
@@ -800,8 +788,35 @@ describe("pi herdr extension module", () => {
       "plan-review",
       "round-1.md",
     );
+    expect(
+      toolCallHook?.(
+        {
+          toolName: "write",
+          input: { path: reportPath, content: "# Review" },
+        },
+        ctxB,
+      ),
+    ).toBeUndefined();
+
+    // 4. B writes round-1.md directly; while B is still working, A defers wakeup until B finishes
+    mkdirSync(join(root, ".trellis", "tasks", "12-03-demo", "plan-review"), {
+      recursive: true,
+    });
+    writeFileSync(
+      reportPath,
+      "# Plan Review — Round 1\n\n- **Blocking Issues**: YES\n\n### R1-1 [BLOCKING] 缺少回退步骤\n",
+      "utf8",
+    );
     expect(existsSync(reportPath)).toBe(true);
     expect(readFileSync(reportPath, "utf8")).toContain("### R1-1 [BLOCKING]");
+
+    const childPaneState = fake.panes.get(childTerminalId);
+    expect(childPaneState).toBeDefined();
+    if (childPaneState) childPaneState.status = "working";
+    handle.checkPendingDeliveries(ctxA);
+    expect(sentMessages).toHaveLength(0);
+
+    if (childPaneState) childPaneState.status = "done";
 
     // Verify pane.close was NEVER called!
     expect(

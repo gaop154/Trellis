@@ -116,3 +116,6 @@ smart-search fetch https://herdr.dev/tui/docs/agent-automation/ --format content
    - `herdr-app do terminal.open` 启动 `piagy --provider magpie --model zhipu/glm-5.4 --session-id <fresh> --fork <parent.jsonl> --no-mcp --tools read,find,grep,ls`；
    - 新 pane 启动即完整继承原会话对话历史，直接回答出仅存在于父会话上下文中的测试暗号 `蓝鲸-7749`（耗时 4.9s）；
    - 原会话 `.jsonl` 文件前后 SHA-256 完全一致（`PARENT_UNCHANGED: true`），证实零污染主会话；验证后已清理临时测试 pane 与临时 fork 会话文件。
+5. **B 受限直写 `plan-review/round-<n>.md` + 本地权限扩展实测通过**：
+   - 在已安装 `@gotgenes/pi-permission-system` 的真实环境中启动 `piagy --provider magpie --model zhipu/glm-5.4 --no-mcp --tools read,find,grep,ls,write`，让 B 直接调用原生 `write` 写入 `.trellis/tasks/_smoke-write-perm/plan-review/round-1.md`；
+   - 实测**无权限确认弹窗**（6.9s 完成写入，`hc` 上报 `status: { app: "pi", state: "done" }, turn: 1`），随后完成受限路径拦截与端到端冒烟验证。

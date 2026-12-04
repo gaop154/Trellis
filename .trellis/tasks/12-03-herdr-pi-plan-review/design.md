@@ -67,11 +67,12 @@ flowchart LR
 
 登记版 R4 提出由 B 经 Herdr 向 A 提交文本。安装版说明明确指出 `agent prompt --wait` 不关联具体轮次，而且 terminal prompt 最终仍写入终端。候选方案将 R4 收敛为“B 完整提交后自动唤醒原 A”：Herdr 管理 pane，跨会话文件作为通知凭据，A 的扩展负责 Pi 原生唤醒。此取舍须与本设计一并评审，不能宣称已验证。
 
-A 的发起工具只等待 pane 启动和派发结果，随即返回轮次与运行标识，A 结束当前模型轮次。B 读取规划、项目规范和必要源码，通过受限的 `complete_review` 动作提交本轮报告正文；宿主用 `writeFileAtomic`（同目录临时文件 + `rename`）一次性写入 `<任务>/plan-review/round-<n>.md`。同文件系统原子替换保证报告一旦可见即为完整内容，无需额外维护 `result.json` 或 SHA-256 清单。
+A 的发起工具只等待 pane 启动和派发结果，随即返回轮次与运行标识，A 结束当前模型轮次。B 读取规划、项目规范和必要源码，通过原生 `write` 工具直接将本轮报告写入 `<任务>/plan-review/round-<n>.md`；B 会话的 `tool_call` 钩子将 `write` 路径严格锁死在当前轮次的 `round-<n>.md`，拒绝写入其他任何文件（且不开放 `edit`/`bash`/`trellis_pane`），无需维护额外的 `complete_review` 工具或 `result.json`。
 
 A 扩展对本会话发出的待回传评审轮次做轻量检查，并在 `session_start` 和 `agent_settled` 时尝试恢复；无待处理轮次时不保留轮询。唤醒前必须满足：
 
-- 项目、目标任务、原 A session ID、预期轮次 `round-<n>` 匹配，且 `round-<n>.md` 已原子落盘。
+- 项目、目标任务、原 A session ID、预期轮次 `round-<n>` 匹配，且 `round-<n>.md` 已落盘非空。
+- B 的评审 pane 已完成本轮工作（`hc get <B-terminal>` 不处于 `working`），防止在 B 仍在修改报告时提前唤醒。
 - A 当前任务仍为目标任务，且 `task.json.status === "planning"`。A 未绑定任务或已切到其他任务时仅显示待处理提示。
 - A 的 `ctx.isIdle()` 为真，Herdr 可可靠判断为 `idle` 或 `done`，没有已排队用户消息，编辑器没有未提交输入；`working`、compact、`blocked`、`unknown` 均延后。
 - A 的 Pi session entry 中尚未记录该 `(taskId, round)` 已唤醒投递。
@@ -117,9 +118,9 @@ A 扩展对本会话发出的待回传评审轮次做轻量检查，并在 `sess
 - 自动评审（`plan-review`）：空白独立上下文（不 `--fork`），避免受 A 历史倾向影响；
 - 过程/人工 review 问答（`ask`）：通过 Pi 原生 `--fork <A会话文件>` 只读克隆 A 的历史上下文到新分支会话文件，使答疑理解当前会话梳理的业务流程，同时所有提问与追问不回流、不污染 A。
 
-首版将子会话限定为读取文件与搜索；自动评审额外开放仅能提交指定报告的 `trellis_pane.complete_review` 动作，问答不开放该动作。模型可见工具集合以实际注册的只读工具为准，禁止通用 bash、edit、write 及无关 MCP 写操作；报告由宿主提交函数写入。全局扩展动态注册也不能重新开启写工具，必须在启动/每轮模型请求前检查实际工具集合。能力不符时停止子会话发起，不声称具有系统级文件沙箱。
+首版将问答子会话限定为纯只读（`read,find,grep,ls`）；自动评审 B 仅额外开放受路径锁死的 `write`（`tool_call` 钩子仅放行写入当前轮次的 `<任务>/plan-review/round-<n>.md`，其他任何路径直接拦截并提示正确路径），禁止 `edit`、`bash`、`trellis_pane` 及无关 MCP 写操作。全局扩展动态注册也不能重新开启写工具，必须在启动/每轮工具调用前检查实际工具集合。能力不符时停止子会话发起，不声称具有系统级文件沙箱。
 
-A 才能发起评审和执行收尾；B 仅可执行 `complete_review`。角色由宿主运行记录与 Pi session ID 决定，不能由模型请求参数自报。关闭操作通过原生命令或主会话受控工具执行，不能赋予 B 任意 pane 控制能力。现有权限扩展继续处理必要审批，首版不增加全局白名单或自动许可。
+A 才能发起评审、查看/关闭/清理 pane；B 无任何 `trellis_pane` 权限。角色由宿主运行记录与 Pi session ID 决定，不能由模型请求参数自报。现有权限扩展继续处理必要审批，首版不增加全局白名单或自动许可。
 
 ## 收尾、兼容与简化取舍
 

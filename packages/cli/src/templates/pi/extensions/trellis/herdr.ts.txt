@@ -154,31 +154,13 @@ export interface ManagedChildMatch {
   pane: HerdrPaneRecord;
 }
 
-export interface ReviewIssueInput {
-  id: string;
-  blocking: boolean;
-  evidence: string;
-  summary: string;
-  recommendation: string;
-}
-
 export interface TrellisPaneInput {
-  action:
-    | "review"
-    | "complete_review"
-    | "status"
-    | "resume"
-    | "close"
-    | "cleanup";
+  action: "review" | "status" | "resume" | "close" | "cleanup";
   task?: string;
   model?: string;
   thinking?: string;
   focusNote?: string;
   target?: string;
-  summary?: string;
-  hasBlocking?: boolean;
-  issues?: ReviewIssueInput[];
-  content?: string;
 }
 
 // ── Constants ──────────────────────────────────────────────────────────
@@ -200,15 +182,9 @@ const VALID_THINKING = new Set([
   "max",
 ]);
 const ASK_ALLOWED_TOOLS = new Set(["read", "find", "grep", "ls"]);
-const REVIEW_ALLOWED_TOOLS = new Set([
-  "read",
-  "find",
-  "grep",
-  "ls",
-  "trellis_pane",
-]);
+const REVIEW_ALLOWED_TOOLS = new Set(["read", "find", "grep", "ls", "write"]);
 const ASK_TOOL_LIST = "read,find,grep,ls";
-const REVIEW_TOOL_LIST = "read,find,grep,ls,trellis_pane";
+const REVIEW_TOOL_LIST = "read,find,grep,ls,write";
 
 export function defaultHerdrDeps(): HerdrDeps {
   return {
@@ -245,6 +221,15 @@ function canonicalExisting(p: string): string {
   const parent = dirname(abs);
   if (parent === abs) return abs;
   return join(canonicalExisting(parent), abs.slice(parent.length + 1));
+}
+
+function isSameTargetPath(a: string, b: string): boolean {
+  const normA = canonicalExisting(a);
+  const normB = canonicalExisting(b);
+  if (process.platform === "win32") {
+    return normA.toLowerCase() === normB.toLowerCase();
+  }
+  return normA === normB;
 }
 
 export function ensureInsideRoot(root: string, candidate: string): string {
@@ -639,10 +624,9 @@ function buildReviewPrompt(opts: {
   }
   lines.push(
     "",
-    "完成后请调用 `trellis_pane` 工具（`action: \"complete_review\"`）提交结构化评审意见，宿主会将其原子写入 `" +
-      reportRel +
-      "` 并自动通知主会话 A。",
-    "不要修改任何业务代码或规划文档，不要启动任务；提交后本 pane 会保持打开供用户查看或后续复核。",
+    `完成后请直接用 \`write\` 工具将完整的 Markdown 评审报告写入唯一允许的目标文件：\`${reportRel}\`。`,
+    "报告需明确包含：总体结论、是否存在阻断实施的问题（Blocking: YES/NO），以及每条问题的编号（如 `R1-1`）、是否阻断、源码/文档依据和具体修改建议。",
+    `除 \`${reportRel}\` 外，禁止修改任何规划文档或业务代码，不要启动任务；写完报告并结束本轮回复后，主会话 A 将自动唤醒核实，本 pane 会保持打开供用户查看或后续复核。`,
   );
   return lines.join("\n");
 }
@@ -669,49 +653,6 @@ function resolveForkSource(
     return { source: file };
   }
   return { source: fallbackSessionId };
-}
-
-export function formatReviewReportMarkdown(opts: {
-  taskId: string;
-  round: number;
-  model: string;
-  summary: string;
-  hasBlocking: boolean;
-  issues?: ReviewIssueInput[];
-  content?: string;
-}): string {
-  const header = [
-    `# Plan Review — Round ${opts.round}`,
-    "",
-    `- **Task**: \`${opts.taskId}\``,
-    `- **Reviewer Model**: \`${opts.model}\``,
-    `- **Blocking Issues**: ${opts.hasBlocking ? "YES" : "NO"}`,
-    `- **Submitted At**: ${new Date().toISOString()}`,
-    "",
-    "## Summary",
-    "",
-    opts.summary.trim() || "(no summary provided)",
-    "",
-  ];
-
-  if (opts.issues && opts.issues.length > 0) {
-    header.push("## Findings", "");
-    for (const issue of opts.issues) {
-      header.push(
-        `### ${issue.id} [${issue.blocking ? "BLOCKING" : "NON-BLOCKING"}] ${issue.summary}`,
-        "",
-        `- **Evidence**: ${issue.evidence}`,
-        `- **Recommendation**: ${issue.recommendation}`,
-        "",
-      );
-    }
-  } else if (opts.content?.trim()) {
-    header.push("## Findings", "", opts.content.trim(), "");
-  } else {
-    header.push("## Findings", "", "No issues reported.", "");
-  }
-
-  return header.join("\n");
 }
 
 // ── Delivery Deduplication & Gates ─────────────────────────────────────
@@ -807,6 +748,20 @@ export function checkWakeupGates(opts: {
   }
 
   if (!skipIdleChecks) {
+    if (state.reviewPane?.terminalId) {
+      const reviewTerm = getHcTerminalInfo(state.reviewPane.terminalId, deps);
+      if (
+        reviewTerm &&
+        reviewTerm.state === "live" &&
+        reviewTerm.status?.state === "working"
+      ) {
+        return {
+          ok: false,
+          reason: "reviewer_still_working",
+          defer: true,
+        };
+      }
+    }
     if (ctx?.isIdle && ctx.isIdle() !== true) {
       return { ok: false, reason: "pi_not_idle", defer: true };
     }
@@ -841,7 +796,7 @@ function buildWakeupMessage(state: HerdrTaskState, round: number): string {
     : "unknown";
   return [
     `<trellis-plan-review-ready task="${state.taskId}" round="${round}">`,
-    `独立方案评审第 ${round} 轮已完成，报告已原子落盘至：\`${reportRel}\``,
+    `独立方案评审第 ${round} 轮已完成，报告已写入：\`${reportRel}\``,
     `评审 pane 保持打开供查看或复核：${paneInfo}`,
     "",
     "请立即执行以下动作：",
@@ -1313,54 +1268,6 @@ export function registerHerdrPane(
     );
   };
 
-  const completeReview = (
-    input: TrellisPaneInput,
-    ctx: HerdrPiContext,
-  ): string => {
-    const root = host.resolveRoot(ctx);
-    const sid = host.currentSessionId(ctx);
-    const matched = findManagedChild(root, sid);
-    if (!matched || matched.role !== "plan-review") {
-      throw new Error(
-        "权限拒绝：仅受管理的方案评审会话（B）可调用 complete_review。",
-      );
-    }
-
-    const { state, pane } = matched;
-    const round = state.pendingRound ?? state.currentRound;
-    if (!round || round < 1) {
-      throw new Error("未找到当前待提交的评审轮次。");
-    }
-
-    const hasBlocking = Boolean(
-      input.hasBlocking ?? input.issues?.some((item) => item.blocking) ?? false,
-    );
-    const summary =
-      input.summary?.trim() ||
-      (hasBlocking
-        ? "存在阻断实施的问题，请主会话逐条核实并修订规划。"
-        : "未发现阻断问题，规划可提交用户做最终人工 review。");
-
-    const markdown = formatReviewReportMarkdown({
-      taskId: state.taskId,
-      round,
-      model: formatContextModel(ctx) ?? pane.model,
-      summary,
-      hasBlocking,
-      issues: input.issues,
-      content: input.content,
-    });
-
-    const reportRel = roundReportRelPath(state.taskRelPath, round);
-    const reportAbs = roundReportAbsPath(root, state.taskRelPath, round);
-    writeFileAtomic(reportAbs, markdown);
-
-    return [
-      `已原子写入第 ${round} 轮方案评审报告：\`${reportRel}\``,
-      `主会话 A 检测到报告后将自动唤醒核实；本评审 pane 会保持打开（不会自动关闭），便于用户查看推理过程或后续复核。`,
-    ].join("\n");
-  };
-
   const formatStatus = (root: string, taskFilter?: string): string => {
     const states = listAllTaskStates(root).filter((s) =>
       taskFilter ? s.taskId === taskFilter : true,
@@ -1565,22 +1472,15 @@ export function registerHerdrPane(
     name: "trellis_pane",
     label: "Trellis Herdr Pane",
     description:
-      "Manage dedicated panes for cross-model plan review (A dispatches review; B submits complete_review; B pane stays open after review). Actions: review, complete_review, status, resume, close, cleanup.",
+      "Manage dedicated panes for cross-model plan review (A dispatches review; B writes plan-review/round-<n>.md directly; B pane stays open after review). Actions: review, status, resume, close, cleanup.",
     parameters: {
       type: "object",
       properties: {
         action: {
           type: "string",
-          enum: [
-            "review",
-            "complete_review",
-            "status",
-            "resume",
-            "close",
-            "cleanup",
-          ],
+          enum: ["review", "status", "resume", "close", "cleanup"],
           description:
-            "Operation to perform. Main session A uses review/status/resume/close/cleanup; review pane B uses complete_review only.",
+            "Operation to perform from main session A: review, status, resume, close, or cleanup.",
         },
         task: {
           type: "string",
@@ -1602,35 +1502,6 @@ export function registerHerdrPane(
         target: {
           type: "string",
           description: "Pane ID or terminal ID to close (for action=close).",
-        },
-        summary: {
-          type: "string",
-          description: "Short overall verdict (for action=complete_review).",
-        },
-        hasBlocking: {
-          type: "boolean",
-          description:
-            "True if blocking defects must be resolved before implementation (for action=complete_review).",
-        },
-        issues: {
-          type: "array",
-          description: "Structured review findings (for action=complete_review).",
-          items: {
-            type: "object",
-            properties: {
-              id: { type: "string" },
-              blocking: { type: "boolean" },
-              summary: { type: "string" },
-              evidence: { type: "string" },
-              recommendation: { type: "string" },
-            },
-            required: ["id", "blocking", "summary", "evidence", "recommendation"],
-          },
-        },
-        content: {
-          type: "string",
-          description:
-            "Optional free-form Markdown findings body (for action=complete_review when issues array is omitted).",
         },
       },
       required: ["action"],
@@ -1657,9 +1528,6 @@ export function registerHerdrPane(
               },
               activeCtx,
             );
-            break;
-          case "complete_review":
-            text = completeReview(input, activeCtx);
             break;
           case "status":
             text = formatStatus(root, input.task);
@@ -1821,12 +1689,42 @@ export function registerHerdrPane(
         reason: `只读隔离限制：受管理 ${child.role} 会话禁止调用工具 "${toolName}"。`,
       };
     }
-    if (toolName === "trellis_pane") {
-      const action = ev.input?.action;
-      if (child.role !== "plan-review" || action !== "complete_review") {
+    if (toolName === "write") {
+      if (child.role !== "plan-review") {
         return {
           block: true,
-          reason: `权限限制：${child.role} 会话仅允许调用 trellis_pane(action="complete_review")。`,
+          reason: `只读隔离限制：受管理 ${child.role} 会话禁止写入文件。`,
+        };
+      }
+      const round = child.state.pendingRound ?? child.state.currentRound;
+      if (!round || round < 1) {
+        return {
+          block: true,
+          reason: "权限限制：当前没有待提交的方案评审轮次，禁止写入文件。",
+        };
+      }
+      const rawPath = ev.input?.path;
+      const expectedRel = roundReportRelPath(child.state.taskRelPath, round);
+      const expectedAbs = roundReportAbsPath(
+        root,
+        child.state.taskRelPath,
+        round,
+      );
+      if (typeof rawPath !== "string" || !rawPath.trim()) {
+        return {
+          block: true,
+          reason: `写路径限制：方案评审会话仅允许写入 \`${expectedRel}\`。`,
+        };
+      }
+      const baseCwd = activeCtx.cwd?.trim() || root;
+      const trimmedPath = rawPath.trim();
+      const resolvedTarget = isAbsolute(trimmedPath)
+        ? trimmedPath
+        : join(baseCwd, trimmedPath);
+      if (!isSameTargetPath(resolvedTarget, expectedAbs)) {
+        return {
+          block: true,
+          reason: `写路径限制：方案评审会话仅允许写入当前轮次报告 \`${expectedRel}\`，禁止写入 \`${trimmedPath}\`。`,
         };
       }
     }
@@ -1854,7 +1752,7 @@ export function registerHerdrPane(
       `<trellis-herdr-child role="${child.role}" task="${child.state.taskRelPath}">`,
       def.body ||
         (child.role === "plan-review"
-          ? "You are the read-only Plan Review Agent (B). Submit findings via trellis_pane complete_review."
+          ? "You are the independent Plan Review Agent (B). Write your findings directly to the designated plan-review/round-<n>.md file via the write tool; all other files are strictly read-only."
           : "You are a forked read-only Q&A branch inheriting the main session's context. Answer the user's questions without editing files or notifying the main session."),
       mismatchNote,
       "</trellis-herdr-child>",
