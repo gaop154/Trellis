@@ -24,7 +24,7 @@ Trellis workflow skills usually share one semantic set: brainstorm, before-dev, 
 | Kilo | `.kilocode/skills/`, `.kilocode/workflows/` |
 | Kiro | `.kiro/skills/` |
 | Gemini CLI | `.agents/skills/`, `.gemini/commands/` |
-| Antigravity | `.agent/skills/`, `.agent/workflows/` |
+| Antigravity | `.agents/skills/` (shared workflow/bundled skills + `trellis-antigravity-{continue,finish-work}` command skills) |
 | Devin | `.devin/skills/`, `.devin/workflows/` |
 | Qoder | `.qoder/skills/`, `.qoder/commands/` |
 | CodeBuddy | `.codebuddy/skills/`, `.codebuddy/commands/` |

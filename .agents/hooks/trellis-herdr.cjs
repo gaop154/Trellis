@@ -237,7 +237,7 @@ function parseFrontmatter(raw) {
 }
 
 function readReviewAgentConfig(root) {
-  const file = path.join(root, ".agent", "agents", "trellis-plan-review.md");
+  const file = path.join(root, ".agents", "agents", "trellis-plan-review.md");
   if (!fs.existsSync(file)) return { meta: {}, body: "" };
   try {
     return parseFrontmatter(fs.readFileSync(file, "utf8"));
@@ -447,7 +447,7 @@ function buildWakeupMessage(state, round) {
     `任务 \`${state.taskId}\` 第 ${round} 轮独立方案评审已完成，报告已写入 \`${reportRel}\`。`,
     `1. 请读取 \`${reportRel}\`，逐条核实每项意见（不要盲从，对照代码与规范判断）。`,
     `2. 在 \`${resRel}\` 记录每条意见的处置结论（采纳 / 部分采纳 / 不采纳及依据），并修订对应规划文档。`,
-    `3. 若存在已核实的阻断项且尚未达到自动复核上限（当前第 ${round}/${state.maxRounds} 轮），修订后可执行 \`node .agent/hooks/trellis-herdr.cjs review --task ${state.taskId}\` 发起复核并结束本轮；若无阻断项或仅剩需人工裁定的业务争议，请停在 planning 阶段向用户汇报并请求最终人工 review（切勿自动执行 task.py start）。`,
+    `3. 若存在已核实的阻断项且尚未达到自动复核上限（当前第 ${round}/${state.maxRounds} 轮），修订后可执行 \`node .agents/hooks/trellis-herdr.cjs review --task ${state.taskId}\` 发起复核并结束本轮；若无阻断项或仅剩需人工裁定的业务争议，请停在 planning 阶段向用户汇报并请求最终人工 review（切勿自动执行 task.py start）。`,
     "</trellis-plan-review-ready>",
   ].join("\n");
 }
@@ -535,11 +535,11 @@ function resolveReviewConfig(deps, opts) {
   const agent = readReviewAgentConfig(deps.root);
   const backend = (opts.backend || agent.meta.backend || "").trim().toLowerCase();
   if (backend !== "pi" && backend !== "agy") {
-    throw new Error("未指定有效的评审后端（backend 须为 pi 或 agy）。请在 .agent/agents/trellis-plan-review.md 配置或通过 --backend 传入。");
+    throw new Error("未指定有效的评审后端（backend 须为 pi 或 agy）。请在 .agents/agents/trellis-plan-review.md 配置或通过 --backend 传入。");
   }
   const model = (opts.model || agent.meta.model || "").trim();
   if (!model) {
-    throw new Error("未指定评审模型 B。请在 .agent/agents/trellis-plan-review.md 配置 model 或通过参数传入（不静默猜测模型）。");
+    throw new Error("未指定评审模型 B。请在 .agents/agents/trellis-plan-review.md 配置 model 或通过参数传入（不静默猜测模型）。");
   }
   const launcher = (opts.launcher || deps.env.TRELLIS_PI_BIN || agent.meta.launcher || "pi").trim();
   const thinking = (opts.thinking || agent.meta.thinking || "").trim() || undefined;
@@ -1217,7 +1217,7 @@ async function runCli(argv, overrides = {}) {
   if (sub === "resume") return paneResume(deps, filtered[0]);
   if (sub === "close") return paneClose(deps, filtered[0]);
   if (sub === "cleanup") return paneCleanup(deps, filtered[0]);
-  throw new Error("用法：node .agent/hooks/trellis-herdr.cjs <review|watch|status|resume|close|cleanup> [...]");
+  throw new Error("用法：node .agents/hooks/trellis-herdr.cjs <review|watch|status|resume|close|cleanup> [...]");
 }
 
 module.exports = {

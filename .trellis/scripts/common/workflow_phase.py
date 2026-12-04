@@ -213,6 +213,21 @@ def resolve_effective_platform(platform: str, config: dict) -> str:
                 else:
                     mode = "inline"
         return "pi-sub-agent" if mode == "auto" else "pi-inline"
+    if platform == "antigravity":
+        mode = "inline"
+        agy_cfg = config.get("antigravity") if isinstance(config, dict) else None
+        if agy_cfg is not None:
+            if not isinstance(agy_cfg, dict):
+                mode = "inline"
+            else:
+                cfg_mode = str(agy_cfg.get("dispatch_mode", mode)).strip().lower()
+                if cfg_mode == "inline":
+                    mode = "inline"
+                elif cfg_mode in ("auto", "sub-agent"):
+                    mode = "auto"
+                else:
+                    mode = "inline"
+        return "antigravity-sub-agent" if mode == "auto" else "antigravity-inline"
     return platform
 
 

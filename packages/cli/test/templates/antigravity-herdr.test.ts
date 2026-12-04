@@ -37,9 +37,9 @@ const dirs: string[] = [];
 function fixture(): { root: string; mod: HookModule } {
   const root = mkdtempSync(join(tmpdir(), "trellis-agy-"));
   dirs.push(root);
-  const file = join(root, ".agent/hooks/trellis-herdr.cjs");
-  mkdirSync(join(root, ".agent/hooks"), { recursive: true });
-  writeFileSync(file, collectAntigravityTemplates().get(".agent/hooks/trellis-herdr.cjs") ?? "");
+  const file = join(root, ".agents/hooks/trellis-herdr.cjs");
+  mkdirSync(join(root, ".agents/hooks"), { recursive: true });
+  writeFileSync(file, collectAntigravityTemplates().get(".agents/hooks/trellis-herdr.cjs") ?? "");
   return { root, mod: require(file) as HookModule };
 }
 
@@ -177,20 +177,22 @@ describe("Antigravity native fork Q&A", () => {
     const { root } = fixture();
     const templates = collectPlatformTemplates("antigravity");
     expect(templates).not.toBeNull();
-    expect(AI_TOOLS.antigravity.extraManagedPaths).toContain(".agent/agents");
+    expect(AI_TOOLS.antigravity.extraManagedPaths).toContain(".agents/agents");
     await configurePlatform("antigravity", root);
     const expectedFiles = [
-      ".agent/hooks/trellis-herdr.cjs",
-      ".agent/hooks.json",
-      ".agent/agents/trellis-plan-review.md",
-      ".agent/skills/trellis-ask/SKILL.md",
-      ".agent/skills/trellis-plan-review/SKILL.md",
-      ".agent/skills/trellis-pane/SKILL.md",
+      ".agents/hooks/trellis-herdr.cjs",
+      ".agents/hooks/trellis-antigravity.py",
+      ".agents/hooks.json",
+      ".agents/agents/trellis-plan-review.md",
+      ".agents/skills/trellis-ask/SKILL.md",
+      ".agents/skills/trellis-plan-review/SKILL.md",
+      ".agents/skills/trellis-pane/SKILL.md",
     ];
     for (const name of expectedFiles) {
       expect(readFileSync(join(root, name), "utf8")).toBe(templates?.get(name));
     }
-    const hooks = JSON.parse(templates?.get(".agent/hooks.json") ?? "{}");
+    const hooks = JSON.parse(templates?.get(".agents/hooks.json") ?? "{}");
+    expect(hooks.trellis.SessionStart[0].command).toContain("trellis-antigravity.py");
     expect(hooks["trellis-herdr"].PreInvocation[0].command).toBe("node hooks/trellis-herdr.cjs");
     expect(hooks["trellis-herdr"].PreToolUse[0].hooks[0].command).toBe("node hooks/trellis-herdr.cjs");
 
@@ -350,9 +352,9 @@ describe("Antigravity cross-model plan review & pane management", () => {
     const taskRel = setupTask(root, "12-04-demo");
     mkdirSync(join(root, ".pi/extensions/trellis"), { recursive: true });
     writeFileSync(join(root, ".pi/extensions/trellis/herdr.ts"), "// write lock\n");
-    mkdirSync(join(root, ".agent/agents"), { recursive: true });
+    mkdirSync(join(root, ".agents/agents"), { recursive: true });
     writeFileSync(
-      join(root, ".agent/agents/trellis-plan-review.md"),
+      join(root, ".agents/agents/trellis-plan-review.md"),
       "---\nname: trellis-plan-review\nbackend: pi\nmodel: business-gpt/gpt-6.1-sol\nlauncher: piagy\nthinking: high\nmaxRounds: 2\n---\nReview body\n",
     );
 

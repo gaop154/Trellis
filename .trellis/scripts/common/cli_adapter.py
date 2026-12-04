@@ -12,7 +12,7 @@ Supported platforms:
 - kilo: Kilo CLI
 - kiro: Kiro Code (skills-based)
 - gemini: Gemini CLI
-- antigravity: Antigravity (workflow-based)
+- antigravity: Antigravity CLI (skills, agents, and native hooks under .agents/)
 - devin: Devin (formerly Windsurf; workflow-based)
 - qoder: Qoder
 - codebuddy: CodeBuddy
@@ -82,6 +82,11 @@ class CLIAdapter:
         "opencode": {
             "plan": "trellis-plan",  # 'plan' is built-in in OpenCode
         },
+        "antigravity": {
+            "implement": "trellis-implement",
+            "check": "trellis-check",
+            "research": "trellis-research",
+        },
     }
 
     def get_agent_name(self, agent: str) -> str:
@@ -122,7 +127,7 @@ class CLIAdapter:
         elif self.platform == "gemini":
             return ".gemini"
         elif self.platform == "antigravity":
-            return ".agent"
+            return ".agents"
         elif self.platform == "devin":
             return ".devin"
         elif self.platform == "qoder":
@@ -184,7 +189,7 @@ class CLIAdapter:
 
         Note:
             Cursor uses prefix naming: .cursor/commands/trellis-<name>.md
-            Antigravity uses workflow directory: .agent/workflows/<name>.md
+            Antigravity uses skills under .agents/skills/ (command skills use trellis-antigravity-<name>/SKILL.md)
             Devin uses workflow directory: .devin/workflows/trellis-<name>.md
             Copilot uses prompt files: .github/prompts/<name>.prompt.md
             Pi uses prompt templates: .pi/prompts/trellis-<name>.md
@@ -233,7 +238,20 @@ class CLIAdapter:
                 return workflow_dir / f"trellis-{filename}"
             return workflow_dir / Path(*parts)
 
-        if self.platform in ("antigravity", "kilo"):
+        if self.platform == "antigravity":
+            skills_dir = self.get_config_dir(project_root) / "skills"
+            if not parts:
+                return skills_dir
+            if len(parts) >= 2 and parts[0] == "trellis":
+                filename = parts[-1]
+                if filename.endswith(".md"):
+                    filename = filename[:-3]
+                if filename in ("continue", "finish-work"):
+                    return skills_dir / f"trellis-antigravity-{filename}" / "SKILL.md"
+                return skills_dir / f"trellis-{filename}" / "SKILL.md"
+            return skills_dir / Path(*parts)
+
+        if self.platform == "kilo":
             workflow_dir = self.get_config_dir(project_root) / "workflows"
             if not parts:
                 return workflow_dir
@@ -280,7 +298,7 @@ class CLIAdapter:
             Codex: .agents/skills/trellis-<name>/SKILL.md
             Kiro: .kiro/skills/trellis-<name>/SKILL.md
             Gemini: .gemini/commands/trellis/<name>.toml
-            Antigravity: .agent/workflows/<name>.md
+            Antigravity: .agents/skills/trellis-antigravity-<name>/SKILL.md (continue/finish-work) or .agents/skills/trellis-<name>/SKILL.md
             Devin: .devin/workflows/trellis-<name>.md
             Pi: .pi/prompts/trellis-<name>.md
             Others: .{platform}/commands/trellis/<name>.md
@@ -296,7 +314,9 @@ class CLIAdapter:
         elif self.platform == "gemini":
             return f".gemini/commands/trellis/{name}.toml"
         elif self.platform == "antigravity":
-            return f".agent/workflows/{name}.md"
+            if name in ("continue", "finish-work"):
+                return f".agents/skills/trellis-antigravity-{name}/SKILL.md"
+            return f".agents/skills/trellis-{name}/SKILL.md"
         elif self.platform == "devin":
             return f".devin/workflows/trellis-{name}.md"
         elif self.platform == "kilo":
@@ -335,7 +355,7 @@ class CLIAdapter:
         elif self.platform == "gemini":
             return {}  # Gemini CLI doesn't have a non-interactive env var
         elif self.platform == "antigravity":
-            return {}
+            return {"ANTIGRAVITY_NON_INTERACTIVE": "1"}
         elif self.platform == "devin":
             return {}
         elif self.platform == "qoder":
@@ -418,9 +438,9 @@ class CLIAdapter:
             cmd = ["gemini"]
             cmd.append(prompt)
         elif self.platform == "antigravity":
-            raise ValueError(
-                "Antigravity workflows are UI slash commands; CLI agent run is not supported."
-            )
+            cmd = ["agy", "-p", prompt]
+            if mapped_agent:
+                cmd.extend(["--agent", mapped_agent])
         elif self.platform == "devin":
             raise ValueError(
                 "Devin workflows are UI slash commands; CLI agent run is not supported."
@@ -861,7 +881,28 @@ def detect_platform(project_root: Path) -> Platform:
     ):
         return "kiro"
 
-    # Check for Antigravity workflow directory only when no other platform config exists
+    # Check for Antigravity CLI native Trellis hook or legacy workflow dir.
+    # Never infer Antigravity from bare `.agents/skills/` alone (shared with
+    # Codex, Gemini CLI, and Pi).
+    agy_native_hook = project_root / ".agents" / "hooks" / "trellis-antigravity.py"
+    agy_hooks_json = project_root / ".agents" / "hooks.json"
+    has_agy_trellis_hook = agy_native_hook.is_file()
+    if not has_agy_trellis_hook and agy_hooks_json.is_file():
+        try:
+            import json as _json
+
+            _parsed_hooks = _json.loads(agy_hooks_json.read_text(encoding="utf-8"))
+            has_agy_trellis_hook = isinstance(_parsed_hooks, dict) and isinstance(
+                _parsed_hooks.get("trellis"), dict
+            )
+        except (OSError, ValueError):
+            has_agy_trellis_hook = False
+    if has_agy_trellis_hook and not _has_other_platform_dir(
+        project_root, {".agent", ".agents", ".gemini"}
+    ):
+        return "antigravity"
+
+    # Legacy Antigravity workflow directory only when no other platform config exists
     if (
         project_root / ".agent" / "workflows"
     ).is_dir() and not _has_other_platform_dir(

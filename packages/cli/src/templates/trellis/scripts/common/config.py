@@ -24,6 +24,7 @@ DEFAULT_MAX_JOURNAL_LINES = 2000
 DEFAULT_SESSION_AUTO_COMMIT = True
 DEFAULT_CODEX_DISPATCH_MODE = "auto"
 DEFAULT_PI_DISPATCH_MODE = "inline"
+DEFAULT_ANTIGRAVITY_DISPATCH_MODE = "inline"
 
 CONFIG_FILE = "config.yaml"
 
@@ -206,6 +207,23 @@ def get_pi_dispatch_mode(repo_root: Path | None = None) -> str:
     config = _load_config(repo_root)
     return _normalize_dispatch_mode(
         config.get("pi"), DEFAULT_PI_DISPATCH_MODE, "pi"
+    )
+
+
+def get_antigravity_dispatch_mode(repo_root: Path | None = None) -> str:
+    """Return Antigravity dispatch mode.
+
+    Default is ``inline`` (matching Pi): the main Antigravity session
+    implements/checks directly through ``trellis-before-dev`` and
+    ``trellis-check`` skills without dispatching Trellis sub-agents. Set
+    ``antigravity.dispatch_mode: auto`` (or alias ``sub-agent``) to opt back
+    into sub-agent dispatch. Invalid explicit values fall back to ``inline``.
+    """
+    config = _load_config(repo_root)
+    return _normalize_dispatch_mode(
+        config.get("antigravity"),
+        DEFAULT_ANTIGRAVITY_DISPATCH_MODE,
+        "antigravity",
     )
 
 

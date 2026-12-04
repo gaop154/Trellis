@@ -69,7 +69,7 @@ describe("isManagedPath", () => {
     expect(isManagedPath(".opencode/config.json")).toBe(true);
     expect(isManagedPath(".agents/skills/start/SKILL.md")).toBe(true);
     expect(isManagedPath(".codex/agents/check.toml")).toBe(true);
-    expect(isManagedPath(".agent/workflows/start.md")).toBe(true);
+    expect(isManagedPath(".agents/hooks/trellis-antigravity.py")).toBe(true);
     expect(isManagedPath(".kiro/skills/start/SKILL.md")).toBe(true);
     expect(isManagedPath(".devin/workflows/trellis-start.md")).toBe(true);
     expect(isManagedPath(".github/prompts/start.prompt.md")).toBe(true);
@@ -87,7 +87,7 @@ describe("isManagedPath", () => {
     expect(isManagedPath(".opencode")).toBe(true);
     expect(isManagedPath(".agents/skills")).toBe(true);
     expect(isManagedPath(".codex")).toBe(true);
-    expect(isManagedPath(".agent/workflows")).toBe(true);
+    expect(isManagedPath(".agents/hooks")).toBe(true);
     expect(isManagedPath(".kiro/skills")).toBe(true);
     expect(isManagedPath(".devin/workflows")).toBe(true);
     expect(isManagedPath(".github/prompts")).toBe(true);
@@ -144,7 +144,7 @@ describe("isManagedPath", () => {
     expect(isManagedPath(".trellis\\spec\\backend")).toBe(true);
     expect(isManagedPath(".agents\\skills\\start\\SKILL.md")).toBe(true);
     expect(isManagedPath(".codex\\agents\\check.toml")).toBe(true);
-    expect(isManagedPath(".agent\\workflows\\start.md")).toBe(true);
+    expect(isManagedPath(".agents\\hooks\\trellis-antigravity.py")).toBe(true);
     expect(isManagedPath(".kiro\\skills\\start\\SKILL.md")).toBe(true);
     expect(isManagedPath(".devin\\workflows\\trellis-start.md")).toBe(true);
     expect(isManagedPath(".github\\prompts\\start.prompt.md")).toBe(true);
@@ -320,7 +320,7 @@ describe("collectPlatformTemplates", () => {
     // Trellis writes there (shared with Codex) so a single skill set serves
     // both platforms — eliminates duplicate-skill warnings (issue #224).
     gemini: ".agents/skills",
-    antigravity: ".agent/skills",
+    antigravity: ".agents/skills",
     devin: ".devin/skills",
     qoder: ".qoder/skills",
     codebuddy: ".codebuddy/skills",

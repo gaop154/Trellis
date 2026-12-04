@@ -251,21 +251,25 @@ files.set(
 
 > Note: Kilo uses `resolveCommands()` + `resolveSkills()` to generate workflows and skills. No physical template files needed.
 
-**Workflows pattern** (Antigravity):
+**Native CLI Skills + Hooks pattern** (Antigravity):
 
-| Directory               | Contents                                         |
-| ----------------------- | ------------------------------------------------ |
-| (no template directory) | Antigravity derives from Codex skills at runtime |
+| Directory / File                                          | Contents                                                                              |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `src/templates/antigravity/index.ts`                      | `createTemplateReader` exports agents, hooks config, Python hook, and Herdr Node hook |
+| `src/templates/antigravity/agents/*.md`                   | Native agents (`trellis-implement`, `trellis-check`, `trellis-research`, `trellis-plan-review`) |
+| `src/templates/antigravity/hooks/trellis-antigravity.py`  | Native Python hook (`SessionStart`, `PreInvocation`, `PreToolUse` shell ticket)       |
+| `src/templates/antigravity/trellis-herdr.cjs.txt`         | Native Herdr fork Q&A, cross-model plan-review, write lock, watcher & pane CLI        |
+| `src/templates/antigravity/hooks.json`                    | Dual Trellis groups (`"trellis"` + `"trellis-herdr"`) merged into `.agents/hooks.json` |
 
-> Note: Antigravity keeps workflows and common skills under `.agent/`. `collectAntigravityTemplates()` additionally ships a native CLI-only Herdr hook/CLI/watcher runtime (`templates/antigravity/trellis-herdr.cjs.txt`), default plan-review config (`templates/antigravity/trellis-plan-review.md`), and entry skills (`trellis-ask`, `trellis-plan-review`, `trellis-pane`). `AI_TOOLS.antigravity.extraManagedPaths` includes `.agent/agents` alongside `.agent/skills`, `.agent/hooks`, and `.agent/hooks.json`; `hasHooks` remains false because this targeted hook does not provide Trellis's main-session workflow injection or sub-agent dispatch.
+> Note: Antigravity CLI 1.5.23 uses `.agents/` (`configDir: ".agents/hooks"`, `supportsAgentSkills: true`, `extraManagedPaths: [".agents/agents", ".agents/hooks.json"]`, `hasHooks: true`, `hasPythonHooks: true`, `agentCapable: true`). Like Pi, Antigravity defaults to `antigravity.dispatch_mode: inline` (main session executes implement/check directly without dispatching Trellis sub-agents and without requiring JSONL manifests; explicit `auto` / `sub-agent` opts into `antigravity-sub-agent` pull-based dispatch). `configureAntigravity()` and `trellis update` merge only the two Trellis-owned groups (`"trellis"` and `"trellis-herdr"`) in `.agents/hooks.json`, preserving user hook groups and unknown top-level keys, while classifying legacy `.agent/` directories read-only for review. `trellis-antigravity.py` skips context injection when `.trellis/.runtime/herdr/antigravity/<conversationId>.json` exists so Herdr child panes stay isolated, and always emits `{"decision": "allow"}` on `PreToolUse` (Antigravity 1.5.23 treats `{}` as deny).
 
 ### Native CLI Fork Q&A & Cross-Model Plan Review Contract
 
 1. **Scope / trigger**: in agy 1.5.23 inside Herdr Desktop:
    - `/trellis-ask` (no arguments): native fork Q&A (A retains the command entry; type all questions and follow-ups in B).
-   - `/trellis-plan-review [...]` (manual, intercepted in `PreInvocation`) or `node .agent/hooks/trellis-herdr.cjs review [...]` (CLI from planning workflow): dispatches an independent blank reviewer pane B supporting both `backend: pi` (e.g. `business-gpt/gpt-6.1-sol`) and `backend: agy` (native model ID).
+   - `/trellis-plan-review [...]` (manual, intercepted in `PreInvocation`) or `node .agents/hooks/trellis-herdr.cjs review [...]` (CLI from planning workflow): dispatches an independent blank reviewer pane B supporting both `backend: pi` (e.g. `business-gpt/gpt-6.1-sol`) and `backend: agy` (native model ID).
    - `/trellis-pane status | resume | close | cleanup` (hook or CLI): manages owned review and Q&A panes.
-2. **Signatures**: `.agent/hooks.json` uses a named `trellis-herdr` entry. `SessionStart` and `PreInvocation` take flat command handlers; `PreToolUse` takes a matcher with a nested `hooks` list. Commands are `node hooks/trellis-herdr.cjs`, relative to the config directory, not `node .agent/hooks/...`. Default reviewer config lives in `.agent/agents/trellis-plan-review.md` frontmatter (`backend`, `model`, `launcher`, `thinking`, `maxRounds`).
+2. **Signatures**: `.agents/hooks.json` carries named `"trellis"` and `"trellis-herdr"` entries. `SessionStart` and `PreInvocation` take flat command handlers; `PreToolUse` takes a matcher with a nested `hooks` list. Commands are relative to `.agents/` (`{{PYTHON_CMD}} hooks/trellis-antigravity.py` and `node hooks/trellis-herdr.cjs`), never `.agents/hooks/...`. Default reviewer config lives in `.agents/agents/trellis-plan-review.md` frontmatter (`backend`, `model`, `launcher`, `thinking`, `maxRounds`).
 3. **Contracts**:
    - Read native `conversationId`, `rootConversationId`, `modelName`, `lastUserInput` and `hookEventName`. Main sessions atomically persist terminal bindings at `.trellis/.runtime/herdr/antigravity/terminals/<HC_TERMINAL_ID>.json` so CLI `review` obtains exact `parentSessionId` and the wakeup watcher detects session switches without guessing recent conversations or reading internal storage.
    - `backend: pi` requires `.pi/extensions/trellis/herdr.ts` to exist (refuses to launch unprotected Pi), writes the shared `.trellis/.runtime/herdr/<taskId>.json` v1 state, and relies on Pi's `tool_call` single-file write lock.

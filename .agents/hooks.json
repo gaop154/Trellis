@@ -1,0 +1,58 @@
+{
+  "trellis": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python hooks/trellis-antigravity.py",
+        "timeout": 30
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python hooks/trellis-antigravity.py",
+        "timeout": 15
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python hooks/trellis-antigravity.py",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  },
+  "trellis-herdr": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node hooks/trellis-herdr.cjs",
+        "timeout": 60
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node hooks/trellis-herdr.cjs",
+        "timeout": 60
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node hooks/trellis-herdr.cjs",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

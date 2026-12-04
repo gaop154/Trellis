@@ -60,6 +60,11 @@ import {
 } from "../configurators/index.js";
 import { replacePythonCommandLiterals } from "../configurators/shared.js";
 import { preserveCodexAgentModelKeys } from "../configurators/codex.js";
+import {
+  classifyLegacyAntigravityDir,
+  hasLegacyAntigravityInstall,
+  mergeAntigravityHooksJson,
+} from "../configurators/antigravity.js";
 import { printZcodeSetupHint } from "../configurators/zcode.js";
 import { ensureGitattributes } from "../configurators/workflow.js";
 import { pruneOrphanManifestKeys } from "../utils/manifest-prune.js";
@@ -928,6 +933,9 @@ async function collectTemplateFiles(
   // as a modified-file conflict by the hash comparison below.
   if (platforms.has("codex")) {
     preserveCodexAgentModelKeys(cwd, files);
+  }
+  if (platforms.has("antigravity")) {
+    mergeAntigravityHooksJson(cwd, files);
   }
 
   preserveExistingClaudeStatusLine(cwd, files);
@@ -2200,14 +2208,42 @@ export async function update(options: UpdateOptions): Promise<void> {
     );
   }
 
+  // Detect legacy Antigravity (`.agent/workflows/` or `.agent/skills/` without
+  // `.agents/hooks/trellis-antigravity.py`). Classify existing `.agent/` files
+  // read-only so user customizations and unknown files are preserved and
+  // surfaced for review rather than silently double-installed or deleted.
+  const legacyAntigravityReport = classifyLegacyAntigravityDir(cwd, hashes);
+  const antigravityUpgradeNeeded = hasLegacyAntigravityInstall(cwd, hashes);
+  if (antigravityUpgradeNeeded) {
+    console.log(
+      chalk.yellow(
+        "  Legacy Antigravity detected under .agent/ — upgrading to .agents/ layout (legacy .agent/ files are preserved for review)",
+      ),
+    );
+    if (legacyAntigravityReport.modified.length > 0) {
+      console.log(
+        chalk.yellow(
+          `   Review modified legacy .agent/ files: ${legacyAntigravityReport.modified.join(", ")}`,
+        ),
+      );
+    }
+    if (legacyAntigravityReport.unknown.length > 0) {
+      console.log(
+        chalk.yellow(
+          `   Preserved unknown .agent/ files: ${legacyAntigravityReport.unknown.join(", ")}`,
+        ),
+      );
+    }
+  }
+
   // Self-heal poisoned manifests: prune entries that no current platform
   // configurator owns. This silently removes user-owned paths that early
   // buggy versions of `trellis init` over-hashed (e.g. .codex/sessions/*).
-  // Include codex in known-platforms when codexUpgradeNeeded so legacy Codex
-  // markers under .agents/skills/ survive into the upgrade flow.
+  // Include codex/antigravity in known-platforms when legacy upgrade is needed.
   {
     const configuredPlatforms = new Set<AITool>(getConfiguredPlatforms(cwd));
     if (codexUpgradeNeeded) configuredPlatforms.add("codex");
+    if (antigravityUpgradeNeeded) configuredPlatforms.add("antigravity");
     const prune = pruneOrphanManifestKeys(
       cwd,
       [...configuredPlatforms],
@@ -2241,9 +2277,12 @@ export async function update(options: UpdateOptions): Promise<void> {
     })();
 
   // Collect templates (used for both migration classification and change analysis)
+  const extraUpgradePlatforms = new Set<AITool>();
+  if (codexUpgradeNeeded) extraUpgradePlatforms.add("codex");
+  if (antigravityUpgradeNeeded) extraUpgradePlatforms.add("antigravity");
   const templates = await collectTemplateFiles(
     cwd,
-    codexUpgradeNeeded ? new Set<AITool>(["codex"]) : undefined,
+    extraUpgradePlatforms.size > 0 ? extraUpgradePlatforms : undefined,
     breakingBypass,
   );
 

@@ -36,7 +36,12 @@ import {
   type ProjectType,
   type DetectedPackage,
 } from "../utils/project-detector.js";
-import { initializeHashes, removeHash } from "../utils/template-hash.js";
+import {
+  initializeHashes,
+  loadHashes,
+  removeHash,
+} from "../utils/template-hash.js";
+import { classifyLegacyAntigravityDir } from "../configurators/antigravity.js";
 import {
   NATIVE_WORKFLOW_ID,
   resolveWorkflowTemplate,
@@ -887,6 +892,30 @@ async function handleReinit(
             console.log(
               chalk.blue(`📝 Configuring ${AI_TOOLS[platformId].name}...`),
             );
+            if (platformId === "antigravity") {
+              const legacy = classifyLegacyAntigravityDir(cwd, loadHashes(cwd));
+              if (legacy.exists) {
+                console.log(
+                  chalk.yellow(
+                    "   ⚠️  Legacy .agent/ files detected and preserved for review (new Antigravity CLI assets write to .agents/)",
+                  ),
+                );
+                if (legacy.modified.length > 0) {
+                  console.log(
+                    chalk.yellow(
+                      `      Modified legacy files: ${legacy.modified.join(", ")}`,
+                    ),
+                  );
+                }
+                if (legacy.unknown.length > 0) {
+                  console.log(
+                    chalk.yellow(
+                      `      Unknown .agent/ files: ${legacy.unknown.join(", ")}`,
+                    ),
+                  );
+                }
+              }
+            }
             await configurePlatform(platformId, cwd, {
               withStatusline: options.withStatusline,
             });
@@ -1939,6 +1968,30 @@ export async function init(options: InitOptions): Promise<void> {
         console.log(
           chalk.blue(`📝 Configuring ${AI_TOOLS[platformId].name}...`),
         );
+        if (platformId === "antigravity") {
+          const legacy = classifyLegacyAntigravityDir(cwd, loadHashes(cwd));
+          if (legacy.exists) {
+            console.log(
+              chalk.yellow(
+                "   ⚠️  Legacy .agent/ files detected and preserved for review (new Antigravity CLI assets write to .agents/)",
+              ),
+            );
+            if (legacy.modified.length > 0) {
+              console.log(
+                chalk.yellow(
+                  `      Modified legacy files: ${legacy.modified.join(", ")}`,
+                ),
+              );
+            }
+            if (legacy.unknown.length > 0) {
+              console.log(
+                chalk.yellow(
+                  `      Unknown .agent/ files: ${legacy.unknown.join(", ")}`,
+                ),
+              );
+            }
+          }
+        }
         await configurePlatform(platformId, cwd, {
           withStatusline: options.withStatusline,
         });

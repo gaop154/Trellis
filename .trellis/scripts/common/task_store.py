@@ -25,6 +25,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .config import (
+    get_antigravity_dispatch_mode,
     get_codex_dispatch_mode,
     get_packages,
     get_pi_dispatch_mode,
@@ -260,24 +261,27 @@ _SUBAGENT_CONFIG_DIRS: tuple[str, ...] = (
 )
 _CODEX_CONFIG_DIR = ".codex"
 _PI_CONFIG_DIR = ".pi"
+_ANTIGRAVITY_NATIVE_HOOK = Path(".agents") / "hooks" / "trellis-antigravity.py"
 
 
 def _has_subagent_platform(repo_root: Path) -> bool:
     """Return True if any sub-agent-capable platform is configured.
 
-    Detected by probing well-known config directories at the repo root. Codex
-    and Pi count only through their dispatch_mode: ``auto`` (including the
-    legacy ``sub-agent`` alias) consumes JSONL, while inline mode loads
-    context through skills, not JSONL. Pi defaults to inline in this fork, so
-    a bare ``.pi/`` directory alone no longer seeds JSONL.
+    Detected by probing well-known config directories at the repo root. Codex,
+    Pi, and Antigravity count only through their dispatch_mode: ``auto``
+    (including the legacy ``sub-agent`` alias) consumes JSONL, while inline
+    mode loads context through skills, not JSONL. Pi and Antigravity default to
+    inline, so their config files alone do not seed JSONL.
     """
     for config_dir in _SUBAGENT_CONFIG_DIRS:
         if (repo_root / config_dir).is_dir():
             return True
-    if (repo_root / _CODEX_CONFIG_DIR).is_dir():
-        return get_codex_dispatch_mode(repo_root) == "auto"
-    if (repo_root / _PI_CONFIG_DIR).is_dir():
-        return get_pi_dispatch_mode(repo_root) == "auto"
+    if (repo_root / _CODEX_CONFIG_DIR).is_dir() and get_codex_dispatch_mode(repo_root) == "auto":
+        return True
+    if (repo_root / _PI_CONFIG_DIR).is_dir() and get_pi_dispatch_mode(repo_root) == "auto":
+        return True
+    if (repo_root / _ANTIGRAVITY_NATIVE_HOOK).is_file() and get_antigravity_dispatch_mode(repo_root) == "auto":
+        return True
     return False
 
 
