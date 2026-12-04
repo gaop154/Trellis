@@ -10,7 +10,6 @@ import {
 import {
   getAllAgents,
   getExtensionTemplate,
-  getHerdrExtensionTemplate,
   getSettingsTemplate,
 } from "../templates/pi/index.js";
 
@@ -56,7 +55,6 @@ export function collectPiTemplates(): Map<string, string> {
   }
 
   files.set(".pi/extensions/trellis/index.ts", getExtensionTemplate());
-  files.set(".pi/extensions/trellis/herdr.ts", getHerdrExtensionTemplate());
 
   const settings = getSettingsTemplate();
   files.set(

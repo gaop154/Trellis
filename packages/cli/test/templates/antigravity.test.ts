@@ -159,25 +159,17 @@ describe("Antigravity CLI templates and configurator", () => {
 
     // Native hook script and hooks.json group
     expect(files.has(".agents/hooks/trellis-antigravity.py")).toBe(true);
-    expect(files.has(".agents/hooks/trellis-herdr.cjs")).toBe(true);
-    expect(files.has(".agents/agents/trellis-plan-review.md")).toBe(true);
-    expect(files.has(".agents/skills/trellis-ask/SKILL.md")).toBe(true);
-    expect(files.has(".agents/skills/trellis-plan-review/SKILL.md")).toBe(true);
-    expect(files.has(".agents/skills/trellis-pane/SKILL.md")).toBe(true);
     const hooksRaw = files.get(".agents/hooks.json");
     expect(hooksRaw).toBeDefined();
     if (!hooksRaw) return;
     const hooksJson = JSON.parse(hooksRaw);
-    expect(Object.keys(hooksJson)).toEqual(["trellis", "trellis-herdr"]);
+    expect(Object.keys(hooksJson)).toEqual(["trellis"]);
     expect(hooksJson.trellis.SessionStart).toHaveLength(1);
     expect(hooksJson.trellis.PreInvocation).toHaveLength(1);
     expect(hooksJson.trellis.PreToolUse).toHaveLength(1);
     expect(hooksJson.trellis.PreToolUse[0].matcher).toBe("run_command");
     expect(hooksJson.trellis.SessionStart[0].command).toContain(
       "trellis-antigravity.py",
-    );
-    expect(hooksJson["trellis-herdr"].PreInvocation[0].command).toBe(
-      "node hooks/trellis-herdr.cjs",
     );
   });
 
@@ -249,9 +241,6 @@ describe("Antigravity CLI templates and configurator", () => {
     expect(parsed["user-linter"]).toEqual(existing["user-linter"]);
     expect(parsed.trellis.SessionStart[0].command).toContain(
       "trellis-antigravity.py",
-    );
-    expect(parsed["trellis-herdr"].PreToolUse[0].hooks[0].command).toBe(
-      "node hooks/trellis-herdr.cjs",
     );
 
     // Byte-stable when merged again with the same map
@@ -585,23 +574,24 @@ describe("Antigravity CLI templates and configurator", () => {
     expect(parsed.effective_invalid).toBe("antigravity-inline");
   });
 
-  it("skips main-session Python hook injection for Herdr-managed child panes", async () => {
+  it("skips main-session Python hook injection for external isolated child sessions", async () => {
     await configurePlatform("antigravity", tmpDir);
-    fs.mkdirSync(path.join(tmpDir, ".trellis", ".runtime", "herdr", "antigravity"), {
-      recursive: true,
-    });
+    const pilotHome = path.join(tmpDir, "pilot-home");
+    const sessDir = path.join(pilotHome, "runtime", "ws-1234", "sessions");
+    fs.mkdirSync(sessDir, { recursive: true });
     fs.writeFileSync(
-      path.join(tmpDir, ".trellis", ".runtime", "herdr", "antigravity", "child-herdr-1.json"),
-      JSON.stringify({ version: 1, role: "plan-review", sessionId: "child-herdr-1" }),
+      path.join(sessDir, "child-ext-1.json"),
+      JSON.stringify({ version: 1, role: "plan-review", sessionId: "child-ext-1" }),
     );
     const hookScript = path.join(tmpDir, ".agents", "hooks", "trellis-antigravity.py");
     for (const hookEventName of ["SessionStart", "PreInvocation", "PreToolUse"]) {
       const out = runPython(hookScript, {
         cwd: tmpDir,
+        env: { HERDR_PILOT_HOME: pilotHome },
         input: JSON.stringify({
           hookEventName,
-          conversationId: "child-herdr-1",
-          rootConversationId: "child-herdr-1",
+          conversationId: "child-ext-1",
+          rootConversationId: "child-ext-1",
           cwd: tmpDir,
           lastUserInput: "review plan",
           ...(hookEventName === "PreToolUse" ? { toolCall: { name: "run_command", args: { CommandLine: "echo hi" } } } : {}),

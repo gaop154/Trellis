@@ -612,13 +612,16 @@ def _handle_pre_tool_use(root: Path, payload: dict[str, Any]) -> dict[str, Any]:
     return {"decision": "allow"}
 
 
-def _is_managed_herdr_child(root: Path, payload: dict[str, Any]) -> bool:
-    """Skip main-session context injection for Herdr-managed Q&A/review child panes."""
+def _is_external_isolated_session(payload: dict[str, Any]) -> bool:
+    """Skip main-session context injection for isolated external child sessions (e.g. herdr-pilot)."""
     conv_id = _string_value(payload.get("conversationId"))
     if not conv_id or not re.fullmatch(r"[\w-]{1,128}", conv_id):
         return False
-    rec_path = root / DIR_WORKFLOW / DIR_RUNTIME / "herdr" / "antigravity" / f"{conv_id}.json"
-    return rec_path.is_file()
+    pilot_home = Path(os.environ.get("HERDR_PILOT_HOME") or (Path.home() / ".config" / "herdr-pilot"))
+    runtime_dir = pilot_home / "runtime"
+    if runtime_dir.is_dir() and any(runtime_dir.glob(f"*/sessions/{conv_id}.json")):
+        return True
+    return False
 
 
 def main() -> int:
@@ -630,7 +633,7 @@ def main() -> int:
     root = _resolve_repo_root(payload)
     if root is None:
         return _emit(_noop_result(event))
-    if _is_managed_herdr_child(root, payload):
+    if _is_external_isolated_session(payload):
         return _emit(_noop_result(event))
 
     try:

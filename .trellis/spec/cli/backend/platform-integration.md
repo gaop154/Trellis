@@ -21,53 +21,6 @@ All lists (backup dirs, template dirs, platform detection, cleanup whitelist) ar
 
 ---
 
-## Scenario: Herdr Panes Belong to the Invoking Terminal
-
-### Scope / Trigger
-
-Applies to Pi plan-review and forked Q&A pane creation, and future Antigravity pane integrations. Switching the visible tab or space must not change a background request's destination.
-
-### Signatures
-
-```text
-herdr-app ls
-herdr-app do pane.split {"pane":"<A-pane>","direction":"right","argv":["<launcher>","..."]}
-```
-
-### Contracts
-
-Resolve the invoking `HC_TERMINAL_ID` through `ls.spaces[].tabs[].terminals[]`, matching `terminal` exactly and reading its `pane`. Pass that explicit pane to `pane.split`; the child inherits A's working directory. `status.focused_pane` is only for focus decisions. It cannot establish the parent identity. `terminal.open(place="right")` splits the currently focused pane and must not be used for background creation.
-
-### Validation & Error Matrix
-
-| Condition | Behavior |
-| --- | --- |
-| A has one matching pane | Split that pane, including in an inactive tab/space |
-| A is missing or ambiguous | Report failure and create nothing; do not fall back to current focus |
-| User is in C before creation or switches there during startup | Preserve C's focus |
-| Newly opened review B still has focus | Restore A; do not restore A if the user has moved elsewhere |
-| Ask completes while focus remains on A or its new B | Focus B for follow-up questions |
-
-### Good / Base / Bad Cases
-
-- Base: A is visible; B opens to its right.
-- Good: C is visible in another project; B opens in A's tab and C remains visible.
-- Bad: read `focused_pane` as A's identity, or focus A before issuing an implicit split; both depend on mutable UI state.
-
-### Tests Required
-
-For both review and ask, cover C focused initially, switching to C during readiness wait, and missing A. Assert the explicit split target, stored parent identity and absence of unsolicited focus calls. Native smoke must verify A/B share a tab, C has another tab, C retains focus, and a directory with spaces/Unicode is inherited correctly.
-
-### Wrong vs Correct
-
-```typescript
-// 错误：用户可能已经切到另一个会话。
-const parentPaneId = getHerdrAppStatus(deps).focused_pane;
-// 正确：查找发起终端所属的 pane，再明确指定分屏目标。
-const parentPaneId = getHerdrParentPaneId(parentTerminalId, deps);
-openHerdrPane({ parentPaneId, argv }, deps);
-```
-
 ## Checklist: Adding a New Platform
 
 When adding a new platform `{platform}`, update the following:
@@ -159,9 +112,8 @@ the build if it is really just an extra write.
 | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | `src/templates/{platform}/`                                | Root directory                                                                            |
 | `src/templates/{platform}/index.ts`                        | Uses `createTemplateReader(import.meta.url)` — exports agents, settings, extension source |
-| `src/templates/{platform}/agents/`                         | Agent definitions (`.md` files — implement, check, research, plan-review, ask)            |
+| `src/templates/{platform}/agents/`                         | Agent definitions (`.md` files — implement, check, research)                              |
 | `src/templates/{platform}/extensions/trellis/index.ts.txt` | Project-local extension source written to `.pi/extensions/trellis/index.ts`               |
-| `src/templates/{platform}/extensions/trellis/herdr.ts.txt` | Herdr Desktop (`herdr-app` + `hc`) plan-review & isolated `/trellis-ask` pane module      |
 | `src/templates/{platform}/settings.json`                   | Platform settings that enable extension, skills, and prompts                              |
 
 > Note: Pi Agent uses project-local TypeScript extensions instead of Trellis Python hooks. Keep generated hooks under `.pi/extensions/`, write prompt templates under `.pi/prompts/trellis-*.md`, and do not copy `shared-hooks/*.py` into `.pi/`. Agent Skills write to the shared `.agents/skills/` root (same path Codex and Gemini CLI use) via `resolveSkillsNeutral()`, not a private `.pi/skills/` root — Pi discovers `.agents/skills/` natively, and keeping a separate `.pi/skills/` copy caused Pi to see every skill twice when Codex or Gemini was also installed (#447). `configDir` stays `.pi`; `supportsAgentSkills: true` adds `.agents/skills` to Pi's managed paths, same as Codex/Gemini. A rename-dir migration (`0.6.8.json`) relocates any pre-#447 `.pi/skills/` install into `.agents/skills/` on `trellis update`. For the nested Pi launcher contract, see "Scenario: Pi Sub-Agent Launcher".
@@ -253,35 +205,14 @@ files.set(
 
 **Native CLI Skills + Hooks pattern** (Antigravity):
 
-| Directory / File                                          | Contents                                                                              |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `src/templates/antigravity/index.ts`                      | `createTemplateReader` exports agents, hooks config, Python hook, and Herdr Node hook |
-| `src/templates/antigravity/agents/*.md`                   | Native agents (`trellis-implement`, `trellis-check`, `trellis-research`, `trellis-plan-review`) |
-| `src/templates/antigravity/hooks/trellis-antigravity.py`  | Native Python hook (`SessionStart`, `PreInvocation`, `PreToolUse` shell ticket)       |
-| `src/templates/antigravity/trellis-herdr.cjs.txt`         | Native Herdr fork Q&A, cross-model plan-review, write lock, watcher & pane CLI        |
-| `src/templates/antigravity/hooks.json`                    | Dual Trellis groups (`"trellis"` + `"trellis-herdr"`) merged into `.agents/hooks.json` |
+| Directory / File                                         | Contents                                                                        |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `src/templates/antigravity/index.ts`                     | `createTemplateReader` exports agents, hooks config, and Python hook            |
+| `src/templates/antigravity/agents/*.md`                  | Native agents (`trellis-implement`, `trellis-check`, `trellis-research`)        |
+| `src/templates/antigravity/hooks/trellis-antigravity.py` | Native Python hook (`SessionStart`, `PreInvocation`, `PreToolUse` shell ticket) |
+| `src/templates/antigravity/hooks.json`                   | Trellis named group (`"trellis"`) merged into `.agents/hooks.json`              |
 
-> Note: Antigravity CLI 1.5.23 uses `.agents/` (`configDir: ".agents/hooks"`, `supportsAgentSkills: true`, `extraManagedPaths: [".agents/agents", ".agents/hooks.json"]`, `hasHooks: true`, `hasPythonHooks: true`, `agentCapable: true`). Like Pi, Antigravity defaults to `antigravity.dispatch_mode: inline` (main session executes implement/check directly without dispatching Trellis sub-agents and without requiring JSONL manifests; explicit `auto` / `sub-agent` opts into `antigravity-sub-agent` pull-based dispatch). `configureAntigravity()` and `trellis update` merge only the two Trellis-owned groups (`"trellis"` and `"trellis-herdr"`) in `.agents/hooks.json`, preserving user hook groups and unknown top-level keys, while classifying legacy `.agent/` directories read-only for review. `trellis-antigravity.py` skips context injection when `.trellis/.runtime/herdr/antigravity/<conversationId>.json` exists so Herdr child panes stay isolated, and always emits `{"decision": "allow"}` on `PreToolUse` (Antigravity 1.5.23 treats `{}` as deny).
-
-### Native CLI Fork Q&A & Cross-Model Plan Review Contract
-
-1. **Scope / trigger**: in agy 1.5.23 inside Herdr Desktop:
-   - `/trellis-ask` (no arguments): native fork Q&A (A retains the command entry; type all questions and follow-ups in B).
-   - `/trellis-plan-review [...]` (manual, intercepted in `PreInvocation`) or `node .agents/hooks/trellis-herdr.cjs review [...]` (CLI from planning workflow): dispatches an independent blank reviewer pane B supporting both `backend: pi` (e.g. `business-gpt/gpt-6.1-sol`) and `backend: agy` (native model ID).
-   - `/trellis-pane status | resume | close | cleanup` (hook or CLI): manages owned review and Q&A panes.
-2. **Signatures**: `.agents/hooks.json` carries named `"trellis"` and `"trellis-herdr"` entries. `SessionStart` and `PreInvocation` take flat command handlers; `PreToolUse` takes a matcher with a nested `hooks` list. Commands are relative to `.agents/` (`{{PYTHON_CMD}} hooks/trellis-antigravity.py` and `node hooks/trellis-herdr.cjs`), never `.agents/hooks/...`. Default reviewer config lives in `.agents/agents/trellis-plan-review.md` frontmatter (`backend`, `model`, `launcher`, `thinking`, `maxRounds`).
-3. **Contracts**:
-   - Read native `conversationId`, `rootConversationId`, `modelName`, `lastUserInput` and `hookEventName`. Main sessions atomically persist terminal bindings at `.trellis/.runtime/herdr/antigravity/terminals/<HC_TERMINAL_ID>.json` so CLI `review` obtains exact `parentSessionId` and the wakeup watcher detects session switches without guessing recent conversations or reading internal storage.
-   - `backend: pi` requires `.pi/extensions/trellis/herdr.ts` to exist (refuses to launch unprotected Pi), writes the shared `.trellis/.runtime/herdr/<taskId>.json` v1 state, and relies on Pi's `tool_call` single-file write lock.
-   - `backend: agy` uses ACP `initialize`, `session/new` (blank, never `session/fork`), `session/set_model`, `session/close` (never `session/prompt`), stores `.trellis/.runtime/herdr/antigravity/<B-session>.json` (`role: "plan-review"`), and enforces single-file write lock in `PreToolUse` on `input.toolCall.args.Path` matching `<taskRelPath>/plan-review/round-<pendingRound>.md` exactly.
-   - A detached `watch` process checks report non-empty stability, B not `working`, task still `planning` and not switched, terminal binding still matching `parentSessionId`, A `live / antigravity / (idle|done)`, and dedup `lastDeliveredRound !== round`; it atomically records `lastDeliveredRound` before invoking `hc send` (without `--force`/`--wait`). Note: `agy` idle TUI renders a mode placeholder after `>` in plain `hc read` and `hc get` exposes no draft flag, so draft detection is not fabricated.
-   - Only native APIs and public Herdr commands may manage conversations; never read or rewrite `transcriptPath` or internal conversation files.
-4. **Validation / errors**: reject arguments on `/trellis-ask`, missing Herdr context, missing/ambiguous A, unavailable native fork, missing model/backend, or missing `.pi/extensions/trellis/herdr.ts` when `backend: pi`. Preserve a successfully created B, reports, and runtime diagnostics on later failure; never auto-close B after review; `close`/`cleanup` never target A, unregistered panes, or busy/blocked panes. B's `PreToolUse` `allow` delegates to host policy and never auto-approves.
-5. **Good / base / bad**: base opens B beside A (blank for review, forked for ask). Good preserves C's focus while B opens in inactive A's tab and supports cross-CLI `agy -> pi (business-gpt/gpt-6.1-sol)` automatic wakeup. Bad guesses the latest conversation, launches Pi without `herdr.ts`, maps a Pi `provider/model` string onto `agy`, or uses `--mode plan` as a write lock.
-6. **Required tests**: exact source/model, no ACP prompt during opening, A/C focus gates, Pi write-lock prerequisite, `agy` `PreToolUse` single-file write lock (relative/absolute/Unicode/spaces/traversal/non-target denial), watcher delivery gates (working/blocked/task-switch/session-switch/dedup/send-error + `resume`), `status/close/cleanup` ownership guards, `/trellis-ask` non-regression, and init/update + dogfood copy parity.
-7. **Wrong vs correct**: `node .agent/hooks/trellis-herdr.cjs` resolves to `.agent/.agent/...` in this host; use `node hooks/trellis-herdr.cjs`. Tool events require `{matcher: ".*", hooks: [{type: "command", command: "..."}]}`; non-tool events require `{type: "command", command: "..."}` directly. `PreToolUse` receives the file path at `input.toolCall.args.Path` (not `input.toolCall.input`).
-
-The slash entry was validated through raw native ACP input plus a real Herdr client, not simulated keys. `hc send` is suitable for ordinary Q&A and review prompts/wakeups, but wraps agent-originated text with source tags and is not an equivalent raw slash-command input. Runtime smoke covered `/trellis-ask` (`gemini-4-carbon-low`), `PreToolUse` `write_file` single-file allow/deny, `agy -> pi (business-gpt/gpt-6.1-sol)` full review + detached wakeup + `cleanup`, and `agy -> agy` blank dispatch + `close`; other models, direct keyboard slash typing, and image/compacted histories need separate validation.
+> Note: Antigravity CLI 1.5.23 uses `.agents/` (`configDir: ".agents/hooks"`, `supportsAgentSkills: true`, `extraManagedPaths: [".agents/agents", ".agents/hooks.json"]`, `hasHooks: true`, `hasPythonHooks: true`, `agentCapable: true`). Like Pi, Antigravity defaults to `antigravity.dispatch_mode: inline` (main session executes implement/check directly without dispatching Trellis sub-agents and without requiring JSONL manifests; explicit `auto` / `sub-agent` opts into `antigravity-sub-agent` pull-based dispatch). `configureAntigravity()` and `trellis update` merge only the Trellis-owned group (`"trellis"`) in `.agents/hooks.json`, preserving user hook groups and unknown top-level keys, while classifying legacy `.agent/` directories read-only for review. Workstation-specific Herdr Desktop automation (`herdr-pilot`) lives outside Trellis as a machine-global plugin (`~/.gemini/config/plugins/herdr-pilot` + Pi global package); `trellis-antigravity.py` skips main-session workflow injection when `~/.config/herdr-pilot/runtime/*/sessions/<conversationId>.json` exists so external isolated child sessions stay clean, and always emits `{"decision": "allow"}` on `PreToolUse` (Antigravity 1.5.23 treats `{}` as deny).
 
 **Copilot pattern** (prompts + hooks):
 

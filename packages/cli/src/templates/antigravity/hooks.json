@@ -26,33 +26,5 @@
         ]
       }
     ]
-  },
-  "trellis-herdr": {
-    "SessionStart": [
-      {
-        "type": "command",
-        "command": "node hooks/trellis-herdr.cjs",
-        "timeout": 60
-      }
-    ],
-    "PreInvocation": [
-      {
-        "type": "command",
-        "command": "node hooks/trellis-herdr.cjs",
-        "timeout": 60
-      }
-    ],
-    "PreToolUse": [
-      {
-        "matcher": ".*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node hooks/trellis-herdr.cjs",
-            "timeout": 10
-          }
-        ]
-      }
-    ]
   }
 }

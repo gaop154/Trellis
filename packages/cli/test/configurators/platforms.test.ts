@@ -1529,20 +1529,7 @@ describe("configurePlatform", () => {
     ).toBe(true);
     expect(
       fs.existsSync(
-        path.join(tmpDir, ".pi", "agents", "trellis-plan-review.md"),
-      ),
-    ).toBe(true);
-    expect(
-      fs.existsSync(path.join(tmpDir, ".pi", "agents", "trellis-ask.md")),
-    ).toBe(true);
-    expect(
-      fs.existsSync(
         path.join(tmpDir, ".pi", "extensions", "trellis", "index.ts"),
-      ),
-    ).toBe(true);
-    expect(
-      fs.existsSync(
-        path.join(tmpDir, ".pi", "extensions", "trellis", "herdr.ts"),
       ),
     ).toBe(true);
     expect(fs.existsSync(path.join(tmpDir, ".pi", "hooks"))).toBe(false);
