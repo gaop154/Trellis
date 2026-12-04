@@ -131,8 +131,14 @@ export function mergeAntigravityHooksJson(
 
     const existingObj = existingParsed as Record<string, unknown>;
     const freshObj = freshParsed as Record<string, unknown>;
-    const merged: Record<string, unknown> = { ...existingObj };
-    let updated = false;
+    const hadDeprecated = Object.prototype.hasOwnProperty.call(
+      existingObj,
+      "trellis-herdr",
+    );
+    const { "trellis-herdr": _deprecatedHerdr, ...restExisting } = existingObj;
+    void _deprecatedHerdr;
+    const merged: Record<string, unknown> = { ...restExisting };
+    let updated = hadDeprecated;
     for (const group of ANTIGRAVITY_HOOK_GROUP_NAMES) {
       if (Object.prototype.hasOwnProperty.call(freshObj, group)) {
         merged[group] = freshObj[group];

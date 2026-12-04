@@ -1,0 +1,127 @@
+{
+  "version": "0.6.18-gp.4",
+  "description": "Extract Herdr Desktop orchestration to standalone global herdr-pilot plugin and auto-clean unmodified legacy Herdr files in downstream repositories.",
+  "breaking": false,
+  "recommendMigrate": false,
+  "changelog": "**Cleanup:**\n- refactor(herdr): extract Herdr Desktop workflow orchestration to standalone global `herdr-pilot` plugin; auto-remove unmodified legacy `trellis-ask`, `trellis-plan-review`, `trellis-pane`, `trellis-herdr.cjs`, and `herdr.ts` files plus `trellis-herdr` hook group on `trellis update`.",
+  "migrations": [
+    {
+      "type": "safe-file-delete",
+      "from": ".agents/skills/trellis-ask/SKILL.md",
+      "description": "Moved to global herdr-pilot plugin (/herdr-ask)",
+      "allowed_hashes": [
+        "4ad39784a8c44a0661c6063a4ce447f4280b614024b5887eed5414780bebde8e"
+      ]
+    },
+    {
+      "type": "safe-file-delete",
+      "from": ".agents/skills/trellis-pane/SKILL.md",
+      "description": "Moved to global herdr-pilot plugin (/herdr-pane)",
+      "allowed_hashes": [
+        "1c1529a57b53aec82051f76803a9a12229ea335f09e391fe09b46a7f8d96a5b2"
+      ]
+    },
+    {
+      "type": "safe-file-delete",
+      "from": ".agents/skills/trellis-plan-review/SKILL.md",
+      "description": "Moved to global herdr-pilot plugin (/herdr-plan-review)",
+      "allowed_hashes": [
+        "652948ba9905b24fc6db8a0ea6c97ab271ee3e4309c362299d724128171be889"
+      ]
+    },
+    {
+      "type": "safe-file-delete",
+      "from": ".agents/agents/trellis-plan-review.md",
+      "description": "Moved to global ~/.config/herdr-pilot/config.json",
+      "allowed_hashes": [
+        "a8b3414676b97d865a5379224516ec2d1b6e651bd98f641b4b4100b02b4968c5"
+      ]
+    },
+    {
+      "type": "safe-file-delete",
+      "from": ".agents/hooks/trellis-herdr.cjs",
+      "description": "Moved to global herdr-pilot plugin",
+      "allowed_hashes": [
+        "851cbf68304fe7b70a1b259de48215ddc704a0db0ee7fe9a142a807fd968a678"
+      ]
+    },
+    {
+      "type": "safe-file-delete",
+      "from": ".agent/skills/trellis-ask/SKILL.md",
+      "description": "Moved to global herdr-pilot plugin (/herdr-ask)",
+      "allowed_hashes": [
+        "4ad39784a8c44a0661c6063a4ce447f4280b614024b5887eed5414780bebde8e"
+      ]
+    },
+    {
+      "type": "safe-file-delete",
+      "from": ".agent/skills/trellis-pane/SKILL.md",
+      "description": "Moved to global herdr-pilot plugin (/herdr-pane)",
+      "allowed_hashes": [
+        "6a172396f80ae590ad0e96a6aa2bfd2012efcda59627add82d8cc73c960de131"
+      ]
+    },
+    {
+      "type": "safe-file-delete",
+      "from": ".agent/skills/trellis-plan-review/SKILL.md",
+      "description": "Moved to global herdr-pilot plugin (/herdr-plan-review)",
+      "allowed_hashes": [
+        "7af614dc878315fb6b64a7786636fce8cbc515c4ff02d1ae327dae6a44144d77"
+      ]
+    },
+    {
+      "type": "safe-file-delete",
+      "from": ".agent/agents/trellis-plan-review.md",
+      "description": "Moved to global ~/.config/herdr-pilot/config.json",
+      "allowed_hashes": [
+        "a8b3414676b97d865a5379224516ec2d1b6e651bd98f641b4b4100b02b4968c5"
+      ]
+    },
+    {
+      "type": "safe-file-delete",
+      "from": ".agent/hooks/trellis-herdr.cjs",
+      "description": "Moved to global herdr-pilot plugin",
+      "allowed_hashes": [
+        "18d97ac17784294ff6a90dd8ee49efe8274d2080eb5bb5e50d5f499673173660",
+        "faa4606d92c61d198f4032aff4092d36ba0b73747aa9ba03b6e02afceae53215"
+      ]
+    },
+    {
+      "type": "safe-file-delete",
+      "from": ".agent/hooks.json",
+      "description": "Moved to .agents/hooks.json and global herdr-pilot plugin",
+      "allowed_hashes": [
+        "27106ab642dfa80f253734ae15269262a39d716884acf0356e546e90b37cf8db"
+      ]
+    },
+    {
+      "type": "safe-file-delete",
+      "from": ".pi/extensions/trellis/herdr.ts",
+      "description": "Moved to global herdr-pilot Pi package",
+      "allowed_hashes": [
+        "b3e0201fcff3b3c1f89d95c32cd3c6d5c03b4c148facecf1a72dfe6f240dc509",
+        "0b8c01e80802962ed54b7df420e9585540aad4e5e9497ba702619811b1d77381",
+        "fdaee8d669487cbbec3dd6cfc79d9f59d88439d28fdf5f31a995bd4616a7a78c"
+      ]
+    },
+    {
+      "type": "safe-file-delete",
+      "from": ".pi/agents/trellis-ask.md",
+      "description": "Moved to global herdr-pilot Pi package",
+      "allowed_hashes": [
+        "13d22ea07293b2e4ae51433f26e4134abf9c28fddb459629c64cf2c17b5159fa",
+        "03bba0cb6a5c72cbc7c8da971904fd254835353ecea51410964d39267f8b761d",
+        "8f7c763f9ad92d3a4efdfbcc118553bd7958827e01246d7b7e0ac46beb5f0fb2"
+      ]
+    },
+    {
+      "type": "safe-file-delete",
+      "from": ".pi/agents/trellis-plan-review.md",
+      "description": "Moved to global ~/.config/herdr-pilot/config.json",
+      "allowed_hashes": [
+        "d53426356bee563dc92a907f062302191f21877da69f6dd90a07df83a532d2be",
+        "25d8980e4ac158bdd745890376655bb304b5dde8f9b1be71261648defb0a879f"
+      ]
+    }
+  ]
+}

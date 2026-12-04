@@ -341,8 +341,7 @@ ${separator}
     }
 
     if (options?.gitBranch) {
-      execSync("git init -q", { cwd: tmpDir });
-      execSync(`git branch -m ${JSON.stringify(options.gitBranch)}`, {
+      execSync(`git init -q -b ${JSON.stringify(options.gitBranch)}`, {
         cwd: tmpDir,
       });
     }
@@ -350,7 +349,7 @@ ${separator}
 
   function runAddSession(title: string, options?: { branch?: string }): void {
     const command = [
-      "python3",
+      process.platform === "win32" ? "python" : "python3",
       JSON.stringify(
         path.join(tmpDir, ".trellis", "scripts", "add_session.py"),
       ),
@@ -4585,7 +4584,7 @@ print(json.dumps({
   function contextIdExports(envFile: string): string[] {
     return fs
       .readFileSync(envFile, "utf-8")
-      .split("\n")
+      .split(/\r?\n/)
       .filter((line) => line.startsWith("export TRELLIS_CONTEXT_ID="));
   }
 
@@ -7623,18 +7622,18 @@ print(len(entries))
       "spec = importlib.util.spec_from_file_location('ss', pathlib.Path('.claude/hooks/session-start.py'))",
       "mod = importlib.util.module_from_spec(spec)",
       "spec.loader.exec_module(mod)",
-      "matched = '[workflow-state:planning]\\nbody\\n[/workflow-state:planning]'",
-      "mismatched = '[workflow-state:planning]\\nbody\\n[/workflow-state:in_progress]'",
-      "nested_orphan = '[workflow-state:planning]\\nbody1\\n[/workflow-state:other]\\ntail\\n[/workflow-state:planning]'",
+      "matched = '[workflow-state:planning]' + chr(10) + 'body' + chr(10) + '[/workflow-state:planning]'",
+      "mismatched = '[workflow-state:planning]' + chr(10) + 'body' + chr(10) + '[/workflow-state:in_progress]'",
+      "nested_orphan = '[workflow-state:planning]' + chr(10) + 'body1' + chr(10) + '[/workflow-state:other]' + chr(10) + 'tail' + chr(10) + '[/workflow-state:planning]'",
       "result = {'M': mod._strip_breadcrumb_tag_blocks(matched), 'X': mod._strip_breadcrumb_tag_blocks(mismatched), 'N': mod._strip_breadcrumb_tag_blocks(nested_orphan)}",
       "print(json.dumps(result))",
     ].join("; ");
-    const output = execSync(`${pythonCmd} -c ${JSON.stringify(probe)}`, {
+    const output = spawnSync(pythonCmd, ["-c", probe], {
       cwd: tmpDir,
       encoding: "utf-8",
-    });
+    }).stdout;
     const lastLine = output
-      .split("\n")
+      .split(/\r?\n/)
       .filter((l) => l.startsWith("{"))
       .pop();
     const result = JSON.parse(lastLine ?? "{}") as Record<string, string>;

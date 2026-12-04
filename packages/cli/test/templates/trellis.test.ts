@@ -135,11 +135,29 @@ describe("trellis template constants", () => {
     const repoRoot = fs.existsSync(path.join(process.cwd(), "marketplace"))
       ? process.cwd()
       : path.resolve(process.cwd(), "../..");
-    const marketplaceNative = fs.readFileSync(
-      path.join(repoRoot, "marketplace/workflows/native/workflow.md"),
-      "utf-8",
+    const marketplaceNative = fs
+      .readFileSync(
+        path.join(repoRoot, "marketplace/workflows/native/workflow.md"),
+        "utf-8",
+      )
+      .replace(/\r\n/g, "\n");
+    const bundled = workflowMdTemplate.replace(/\r\n/g, "\n");
+
+    // Strip HTML comments and platform-routing bracket tags (which carry fork
+    // `pi-inline` / `antigravity-inline` / `antigravity-sub-agent` overrides)
+    // and normalize the Phase 1.3 Pi inline exemption so shared workflow prose
+    // and [workflow-state:*] tag blocks stay verified against marketplace.
+    const normalizeCoreWorkflow = (src: string): string =>
+      src
+        .replace(/<!--[\s\S]*?-->/g, "")
+        .replace(/^\[\/?(?!workflow-state:)[^\]]+\]\n?/gm, "")
+        .replace(/, Droid, Pi, Oh My Pi,/g, ", Droid, Oh My Pi,")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
+
+    expect(normalizeCoreWorkflow(bundled)).toBe(
+      normalizeCoreWorkflow(marketplaceNative),
     );
-    expect(marketplaceNative).toBe(workflowMdTemplate);
   });
 
   it("marketplace TDD workflow planning breadcrumbs include behavior gates", () => {

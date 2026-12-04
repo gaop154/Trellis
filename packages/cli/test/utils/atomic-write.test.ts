@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { writeFileAtomic } from "../../src/utils/atomic-write.js";
 
@@ -30,14 +30,30 @@ describe("writeFileAtomic", () => {
   });
 
   it("preserves the original file when the write fails", () => {
-    const f = path.join(dir, "keep.json");
-    writeFileAtomic(f, "original");
-    // A directory in place of the temp target's parent is not the failure we
-    // model; instead force a rename failure by pointing at an unwritable dir.
     const roDir = path.join(dir, "ro");
     fs.mkdirSync(roDir);
     const target = path.join(roDir, "x.json");
     writeFileAtomic(target, "first");
+
+    if (process.platform === "win32") {
+      // Directory chmod(0o500) is a no-op on Windows NTFS; simulate an atomic
+      // rename failure directly so temp-file cleanup and original preservation
+      // are verified identically on Win32.
+      const renameSpy = vi.spyOn(fs, "renameSync").mockImplementationOnce(() => {
+        throw Object.assign(new Error("EPERM: operation not permitted"), {
+          code: "EPERM",
+        });
+      });
+      try {
+        expect(() => writeFileAtomic(target, "second")).toThrow(/EPERM/);
+        expect(fs.readFileSync(target, "utf-8")).toBe("first");
+        expect(fs.readdirSync(roDir)).toEqual(["x.json"]);
+      } finally {
+        renameSpy.mockRestore();
+      }
+      return;
+    }
+
     fs.chmodSync(roDir, 0o500); // read+execute only, no write
     try {
       expect(() => writeFileAtomic(target, "second")).toThrow();

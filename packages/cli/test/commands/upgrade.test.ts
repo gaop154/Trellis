@@ -74,32 +74,46 @@ describe("upgrade command", () => {
   });
 
   it("executes npm install for real upgrades", async () => {
+    const platformSpy = vi
+      .spyOn(process, "platform", "get")
+      .mockReturnValue("linux");
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
     const runner = vi.fn(() => ({ status: 0, signal: null }));
 
-    await upgrade({ tag: "latest" }, runner);
+    try {
+      await upgrade({ tag: "latest" }, runner);
 
-    expect(runner).toHaveBeenCalledWith(
-      "npm",
-      ["install", "-g", "@mindfoldhq/trellis@latest"],
-      { stdio: "inherit", shell: false },
-    );
-    expect(log).toHaveBeenCalledWith(
-      expect.stringContaining("trellis --version"),
-    );
-    expect(log).toHaveBeenCalledWith(expect.stringContaining("which trellis"));
-
-    log.mockRestore();
+      expect(runner).toHaveBeenCalledWith(
+        "npm",
+        ["install", "-g", "@mindfoldhq/trellis@latest"],
+        { stdio: "inherit", shell: false },
+      );
+      expect(log).toHaveBeenCalledWith(
+        expect.stringContaining("trellis --version"),
+      );
+      expect(log).toHaveBeenCalledWith(
+        expect.stringContaining("which trellis"),
+      );
+    } finally {
+      log.mockRestore();
+      platformSpy.mockRestore();
+    }
   });
 
   it("fails when npm exits non-zero", async () => {
+    const platformSpy = vi
+      .spyOn(process, "platform", "get")
+      .mockReturnValue("linux");
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
     const runner = vi.fn(() => ({ status: 1, signal: null }));
 
-    await expect(upgrade({ tag: "latest" }, runner)).rejects.toThrow(
-      /npm install failed with exit code 1\.[\s\S]*Troubleshooting:[\s\S]*Manual command: npm install -g @mindfoldhq\/trellis@latest[\s\S]*npm config get prefix[\s\S]*which trellis/,
-    );
-
-    log.mockRestore();
+    try {
+      await expect(upgrade({ tag: "latest" }, runner)).rejects.toThrow(
+        /npm install failed with exit code 1\.[\s\S]*Troubleshooting:[\s\S]*Manual command: npm install -g @mindfoldhq\/trellis@latest[\s\S]*npm config get prefix[\s\S]*which trellis/,
+      );
+    } finally {
+      log.mockRestore();
+      platformSpy.mockRestore();
+    }
   });
 });

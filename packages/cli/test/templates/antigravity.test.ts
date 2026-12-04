@@ -230,6 +230,9 @@ describe("Antigravity CLI templates and configurator", () => {
       trellis: {
         SessionStart: [{ type: "command", command: "old-command" }],
       },
+      "trellis-herdr": {
+        PreInvocation: [{ type: "command", command: "node hooks/trellis-herdr.cjs" }],
+      },
     };
     fs.writeFileSync(hooksPath, `${JSON.stringify(existing, null, 2)}\n`);
 
@@ -242,6 +245,7 @@ describe("Antigravity CLI templates and configurator", () => {
     expect(parsed.trellis.SessionStart[0].command).toContain(
       "trellis-antigravity.py",
     );
+    expect(parsed["trellis-herdr"]).toBeUndefined();
 
     // Byte-stable when merged again with the same map
     const map = collectPlatformTemplates("antigravity");
