@@ -1,0 +1,4 @@
+{"file":".trellis/tasks/12-04-agy-trellis-cli/research/verified-protocol.md","reason":"CLI 1.5.23真实hook/工具/agent协议"}
+{"file":".trellis/spec/cli/backend/platform-integration.md","reason":"Trellis平台集成、shared-hooks与.agents/skills neutral约定"}
+{"file":".trellis/spec/cli/backend/configurator-shared.md","reason":"collectTemplates单点描述与configure parity oracle契约"}
+{"file":".trellis/spec/cli/backend/script-conventions.md","reason":"双份Python脚本dogfood twins与active_task/shell-ticket规范"}

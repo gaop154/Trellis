@@ -1,0 +1,4 @@
+{"file":".trellis/tasks/12-04-agy-trellis-cli/research/verified-protocol.md","reason":"验证原生输入输出，不能虚构Claude协议"}
+{"file":".trellis/spec/cli/backend/platform-integration.md","reason":"核对平台注册边界、shared skills与Python adapter"}
+{"file":".trellis/spec/cli/backend/configurator-shared.md","reason":"核对init/update一致性与hooks.json合并稳定性"}
+{"file":".trellis/spec/cli/backend/script-conventions.md","reason":"核对cli_adapter.py双份字节一致与原子写约定"}

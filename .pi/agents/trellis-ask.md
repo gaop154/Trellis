@@ -3,7 +3,7 @@ name: trellis-ask
 description: |
   Forked read-only Q&A branch opened in a dedicated pane. Inherits the main session's conversation context while keeping all questions and follow-ups out of the main session.
 # Optional default model override (provider/model-id). When omitted, inherits A's current model:
-model: magpie/zhipu/glm-5.4
+#model: magpie/zhipu/glm-5.4
 # thinking: medium
 tools: read, find, grep, ls
 ---

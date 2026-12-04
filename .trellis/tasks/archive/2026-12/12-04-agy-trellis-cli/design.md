@@ -1,0 +1,13 @@
+# Antigravity CLI生成器设计
+
+沿用父任务已批准设计和已验证协议，不变更用户行为决定。隔离工作树从 HEAD 开始，原仓库 dirty 内容不作为实现基础。
+
+生成资产仍由 collectAntigravityTemplates 单点描述；init与update共享同一map。共用skills使用现有neutral helpers，命令技能避免覆盖共享入口的宿主差异。原生agent从现有角色正文适配frontmatter并复用pull-based prelude，不增加角色层级。
+
+一个Antigravity专用Python hook适配原生协议，复用已有SessionStart与workflow-state构建器；不把Claude输出当CLI协议。SessionStart注入会话上下文，PreInvocation只在完整用户记录step_index变化时注入紧凑breadcrumb。runtime标记按真实会话隔离，异常不推进去重位置。所有状态写入走现有原子写帮助函数。
+
+平台注册以Trellis专有hook/受管理路径识别；不以共享skills目录识别。hooks.json合并仅替换自有命名组，保留用户内容；init与update都用相同map后处理。旧.agent资产先基于模板hash和正文分类，冲突显式报告，不删除用户文件，迁移不能静默重复安装。
+
+Python adapter显式更新路径、命令与发现，两份脚本同步。默认inline由Antigravity适配层选择已有inline breadcrumb，不全局改写工作流。
+
+验证以实际临时项目和原生payload驱动hook子进程为主；构建后标准CLI入口在临时仓库冒烟。不更改真实全局配置，不批量接入业务仓库。
